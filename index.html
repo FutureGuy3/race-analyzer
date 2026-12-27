@@ -1,0 +1,1387 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RACE ANALYZER</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RACE ANALYZER">
+<!-- ログイン(docs/auth.md) -->
+<link rel="stylesheet" href="auth/gate.css">
+<script src="auth/boot.js"></script>
+<script type="module">
+import { startGate } from './auth/gate.js';
+startGate({ appName: 'RACE ANALYZER', require: 'admin', accountSlot: 'body', serviceWorker: './sw.js' });
+</script>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: 全幅の映像ステージ → 操作バー → 自動折り返しのパネル群(結果は全幅) */
+:root{
+  --bg:#eef3f6; --surface:#ffffff; --ink:#132430; --muted:#566874; --line:#d3dde4;
+  --accent:#0a6a94; --accent-ink:#ffffff; --rope:#c7372c; --ok:#2c7d47; --warn:#a86a12;
+  --cam2:#7a4fb5; --cam3:#2c7d47;
+  --stage:#0b1116; --stage-ink:#e8f0f5;
+  --f-ui:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  --f-num:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d151b; --surface:#142029; --ink:#e2ebf1; --muted:#93a5b1; --line:#283946;
+  --accent:#49afdc; --accent-ink:#06131a; --rope:#ee6a5e; --ok:#5cc07c; --warn:#e0a24a;
+  --cam2:#b08ce6; --cam3:#5cc07c; --stage:#05090c; --stage-ink:#e8f0f5; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0d151b; --surface:#142029; --ink:#e2ebf1; --muted:#93a5b1; --line:#283946;
+  --accent:#49afdc; --accent-ink:#06131a; --rope:#ee6a5e; --ok:#5cc07c; --warn:#e0a24a;
+  --cam2:#b08ce6; --cam3:#5cc07c; --stage:#05090c; --stage-ink:#e8f0f5; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{color-scheme:light}
+body{margin:0}
+img{max-width:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:14px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 40px}
+h1{font-family:var(--f-num);font-size:18px;letter-spacing:.12em;margin:0;font-weight:600}
+h1 small{font-size:12px;color:var(--muted);letter-spacing:.04em;margin-left:6px;font-weight:500}
+h2{font-size:15px;margin:0;font-weight:700}
+h3{font-size:13px;margin:4px 0 0;font-weight:700;color:var(--muted)}
+.top{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.top p{margin:0;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin-top:12px;align-items:start}
+.wide{grid-column:1/-1}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.hint{color:var(--muted);font-size:12.5px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+label.f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}
+input[type=number],input[type=text],select{font-family:var(--f-num);font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:96px}
+select{width:auto}
+button{font-family:var(--f-ui);font-size:13px;padding:6px 11px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button kbd{margin-left:4px}
+.tabrow{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:flex-start;justify-content:space-between;margin-bottom:6px}
+.tabrow .tabs{margin-bottom:0}
+.topbtns{display:flex;gap:8px;flex-wrap:wrap}
+#resetAll.armed{background:var(--rope);border-color:var(--rope);color:#fff;font-weight:700}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;align-items:center}
+.tabs button{display:flex;gap:6px;align-items:center}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.stagewrap{position:relative;background:var(--stage);border-radius:8px;overflow:hidden;width:100%;height:min(56.25vw,calc(100vh - 150px));min-height:260px}
+#cv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--stage-ink);text-align:center;padding:16px}
+#vids{position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1}
+#vids video{width:2px;height:2px}
+.drop{pointer-events:none}
+.drop button{pointer-events:auto}
+.drop p{margin:0;opacity:.75;font-size:13px;max-width:52ch}
+.hud{position:absolute;left:8px;top:8px;font-family:var(--f-num);font-size:12px;color:var(--stage-ink);background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px;pointer-events:none;white-space:pre}
+.modebadge{position:absolute;right:8px;top:8px;font-size:12px;padding:3px 9px;border-radius:4px;background:var(--rope);color:#fff;pointer-events:none}
+.modebadge.block{background:#39ff6a;color:#111}
+.modebadge.hip{background:#39ff6a;color:#111}
+.modebadge.entry{background:#fff23a;color:#111}
+.modebadge.head{background:var(--accent);color:var(--accent-ink)}
+.toast{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);max-width:calc(100% - 24px);font-size:13px;padding:6px 12px;border-radius:6px;background:rgba(0,0,0,.8);color:#fff;pointer-events:none;text-align:center}
+.numbox{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;background:rgba(0,0,0,.85);color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;max-width:calc(100% - 24px)}
+.numbox input{width:80px;font-size:18px;font-family:var(--f-num);background:#fff;color:#111;border:none;border-radius:4px;padding:4px 8px}
+.numbox span{opacity:.75;font-size:12px}
+.nin{width:58px!important;padding:1px 4px!important;font-size:12px!important}
+.toast.bad{background:var(--rope)}
+.wavebar{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+#wave{width:100%;height:120px;display:block;background:var(--stage);border-radius:6px;cursor:pointer;touch-action:none}
+.bar{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.barrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.sep{width:1px;align-self:stretch;background:var(--line)}
+.clock{font-family:var(--f-num);font-variant-numeric:tabular-nums;font-size:13px;display:flex;gap:14px;flex-wrap:wrap;color:var(--muted)}
+.clock b{color:var(--ink);font-weight:500}
+input[type=range]{flex:1 1 240px;min-width:0;accent-color:var(--accent)}
+.lbl{font-size:12px;color:var(--muted)}
+.calibs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.calibs button{text-align:left;display:flex;justify-content:space-between;gap:6px}
+.calibs button .st{font-family:var(--f-num);font-size:11px;opacity:.8}
+.status{font-size:12.5px;padding:6px 9px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+.status.ok{border-color:var(--ok);color:var(--ok)}
+.status.warn{border-color:var(--warn);color:var(--warn)}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--muted);font-size:12px}
+td.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+tr.key td{font-weight:700}
+tr.blank td{border-bottom:none;height:14px;padding:0}
+tr.subhead th{border-top:1px solid var(--line)}
+.pm{color:var(--muted);font-size:11px;margin-left:4px}
+.ref{color:var(--warn);font-size:11px;margin-left:3px}
+.lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+.ptlist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.ptlist td,.ptlist th{padding:3px 6px}
+.ptlist tr[data-f]{cursor:pointer}
+.ptlist tr[data-f]:hover td{background:var(--bg)}
+.x{border:none;background:none;color:var(--muted);padding:0 4px;font-size:14px}
+.banner{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:8px 12px;border:1px dashed var(--warn);border-radius:8px;color:var(--warn);font-size:13px;margin-bottom:8px}
+#chart{width:100%;height:280px;display:block}
+.results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px;align-items:start}
+@media (max-width:900px){.results{grid-template-columns:minmax(0,1fr)}}
+.results>div{min-width:0;display:flex;flex-direction:column;gap:4px}
+kbd{font-family:var(--f-num);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--surface);color:var(--ink)}
+.keys{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 14px}
+textarea{width:100%;height:140px;font-family:var(--f-num);font-size:12px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px}
+.evbtn{display:flex;gap:4px;align-items:center}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.stack{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.stack>.panel,.prep>.panel{padding:10px 12px}
+.prep{display:flex;flex-direction:column;gap:8px}
+.headrow{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-bottom:6px}
+.headrow .tabs{margin-bottom:0}.headrow .push{margin-left:auto}
+.calhead{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.prep .calibs{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.ol{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:center}.ln{font-weight:700;font-size:13px}
+button:disabled{opacity:.45;cursor:not-allowed}button.on:disabled{opacity:1}
+.fold{display:block!important}.fold>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-weight:700;font-size:14px;list-style:none}
+.fold>summary::-webkit-details-marker{display:none}.fold>summary::before{content:"▶";font-size:11px;color:var(--muted);width:12px}.fold[open]>summary::before{content:"▼"}
+.fold>summary .sum{margin-left:auto;font-weight:400;font-size:12.5px;color:var(--muted)}
+.fold>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.foldbody{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.modebadge.none{background:#566874}
+.results td:first-child{white-space:normal}.results th,.results td{padding-inline:5px}
+.rsec{border-top:2px solid var(--line);padding-top:10px;margin-top:14px;display:flex;flex-direction:column;gap:10px}
+.rsec>h2{font-size:16px;color:var(--accent)}
+.more>summary{cursor:pointer;font-size:13px;color:var(--muted);width:max-content;max-width:100%}
+.more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.more>.results,.more>p{margin-top:8px}
+@media (min-width:901px){.results>.tall{grid-row:span 2}.rsec .results:has(>.tall){grid-template-rows:auto 1fr}}
+</style>
+</head>
+<body style="display:none">
+
+<div class="top">
+  <h1>RACE ANALYZER<small>v13u</small></h1>
+  <p>固定カメラの映像から通過時刻・区間泳速・ターン・テンポを計測します。短水路 25/50/100m、長水路 50/100m。</p>
+</div>
+
+
+<div class="headrow"><div class="tabs" id="srcTabs"></div><button class="pri" id="loadBtn">動画読み込み</button><span class="sep"></span><button id="prepOn">準備</button><button id="prepOff">準備終了</button><button id="resetAll" class="push">全データをリセット</button></div>
+<div class="stagewrap" id="stagewrap">
+  <canvas id="cv"></canvas>
+  <div class="drop" id="drop">
+    <strong id="dropTitle">上の「動画読み込み」でカメラ1の動画を選んでください</strong>
+    <p id="dropMsg">動画はこのブラウザの中だけで読み込まれ、どこにも送信されません。</p>
+  </div>
+  <div class="hud" id="hud" hidden></div>
+  <div class="modebadge" id="modeBadge" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="numbox" id="numbox" hidden>
+    <label for="numIn">エントリー番号(Lap<span id="numLap">1</span>)</label>
+    <input type="number" id="numIn" min="1" step="1">
+    <span>Enter で確定 / Esc で取消</span>
+  </div>
+</div>
+<input type="file" id="file" accept="video/*" hidden>
+<div id="vids" aria-hidden="true"></div>
+
+<div class="stack">
+<div class="panel bar" style="margin-top:0">
+  <div class="barrow">
+    <button id="bBig">⏪ −N</button><button id="b1">◀ −1</button><button id="bPlay">再生</button><button id="f1">+1 ▶</button><button id="fBig">+N ⏩</button>
+    <input type="range" id="scrub" min="0" max="0" value="0" aria-label="フレーム位置">
+  </div>
+  <div class="barrow">
+    <div class="clock">
+      <span>フレーム <b id="cFrame">0</b></span>
+      <span>動画 <b id="cVid">0.000</b> s</span>
+      <span>レース <b id="cRace">—</b></span>
+      <span>カーソル <b id="cX">—</b></span>
+    </div>
+    <span class="sep"></span>
+    <button id="waveBtn">音声波形を表示</button><button id="soundBtn">音を出す</button><button id="playN" disabled title="今のフレームから N フレーム分の音を再生します">N フレーム分の音を再生</button><label class="lbl" style="display:flex;gap:4px;align-items:center">N<input type="number" id="nPlay" min="1" step="1" value="1" style="width:56px"></label>
+  </div>
+  <span class="hint" id="waveMsg"></span>
+  <canvas id="wave" hidden aria-label="音声波形"></canvas>
+</div>
+
+<div class="prep" id="prep">
+  <div class="panel">
+    <h2>1 レース</h2>
+    <div class="row">
+      <label class="f">日付<input type="date" id="rdate" style="width:150px"></label>
+      <label class="f">大会名<input type="text" id="meet" style="width:200px" placeholder="例: 県マスターズ"></label>
+      <label class="f">泳者名<input type="text" id="swimmer" style="width:140px" placeholder="例: テツ"></label>
+    </div>
+    <div class="row">
+      <label class="f">プール<select id="pool"><option value="25">短水路 25m</option><option value="50">長水路 50m</option></select></label>
+      <label class="f">距離<select id="dist"></select></label>
+      <label class="f">種目<select id="stroke"><option>自由形</option><option>バタフライ</option><option>背泳ぎ</option><option>平泳ぎ</option><option>個人メドレー</option></select></label>
+      <label class="f">公式RT (s)<input type="number" id="rt" step="0.01" placeholder="0.68"></label>
+      <label class="f">公式タイム (s)<input type="number" id="final" step="0.01" placeholder="26.10"></label>
+    </div>
+    <div class="row" id="splitRow"></div>
+    <p class="hint" id="cpHint"></p>
+    <p class="hint">ターン壁の公式スプリットが出ない場合は空欄にして、映像で壁の接地を見て <kbd>W</kbd>(壁・目視)を記録してください。その壁の In5 / Out10 は「参考」として表示されます。</p>
+  </div>
+
+  <div class="panel">
+    <div class="calhead"><h2 id="camTitle">2 カメラ1 の校正</h2><button id="modeCalib">校正を始める</button><button id="lockBtn" disabled>ロック</button><span class="hint" id="calNote"></span></div>
+    <div class="row">
+      <label class="f">校正の方式<select id="calibType"><option value="tile">タイルの5mライン + レーンの4隅</option><option value="pole">フラッグのポール4点 + ロープ</option><option value="rope">ロープ4点(v12a までの方式)</option></select></label>
+      <label class="f">fps<input type="number" id="fps" step="0.01" value="59.94"></label>
+      <label class="f"><span id="nearLbl">手前の基準 (m)</span><input type="number" id="nearX" step="0.5" value="0"></label>
+      <label class="f"><span id="farLbl">奥の基準 (m)</span><input type="number" id="farX" step="0.5" value="25"></label>
+      <label class="f">レーン幅 (m)<input type="number" id="laneW" step="0.01" value="2.5"></label>
+      <label class="f">泳者の中心(ロープ1から m)<input type="number" id="laneY" step="0.01" placeholder="レーン幅÷2"></label>
+    </div>
+    <div id="bigBox" style="display:grid;gap:8px" hidden>
+      <div class="row" style="align-items:center"><b>① 外枠(なるべく大きな台形)</b><button id="modeBig">外枠を置く</button><button id="bigFlip">0m と 25m を入れ替える</button><button id="clearBig">外枠を削除</button></div>
+      <div class="calibs" id="bigBtns"></div>
+    </div>
+    <div class="row" style="align-items:center"><b id="laneTitle">② レーンの4隅(外枠の壁の線の上)</b><button id="modeLane">レーン4隅を置く</button><button id="clearCalib">校正ポイントを削除</button></div>
+    <div class="calibs" id="calibBtns"></div>
+    <div id="tileBox" style="display:grid;gap:8px" hidden>
+      <div class="row" style="align-items:center"><b>③ 5mライン(プールサイドのタイル)</b><button id="modeLine">目地を置く</button><span class="hint" id="tileFrom"></span></div>
+      <div class="calibs" id="lineBtns"></div>
+      <div class="row"><button id="lineDir">線の向きを計算し直す</button><button id="clearLines">5mラインを削除</button></div>
+      <b>④ 外枠と5mラインの保存・呼び出し</b>
+      <div class="row"><label class="f">保存する名前<input type="text" id="lineName" style="width:220px" placeholder="例: なみはや 2階席"></label><button id="lineSave">外枠と5mラインを保存</button><span class="hint" id="lineWhat"></span></div>
+      <div class="row"><label class="f">保存した外枠と5mライン<select id="lineSel" style="max-width:320px"></select></label><button id="lineUse">使う</button><button id="lineDel">保存から消す</button><button id="lineImport">分析データから読み込む</button></div>
+      <input type="file" id="lineFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="hint" id="hintTile"><b>「校正を始める」</b>を押すと、まだ置いていない手順(外枠 → レーンの4隅 → 目地)から始まります。手順は「外枠を置く」「レーン4隅を置く」「目地を置く」でいつでも選べます。<b>置いた点は、ドラッグでいつでも動かせます</b>(Shift を押しながらだと細かく動きます。Esc で元に戻ります)。消すときは、点をクリックして選び、Delete キーを押します。<b>外枠</b>: はっきり見えるロープのうち、できるだけ離れた2本を選び、その両端が壁に接する4点を置きます(枠1・枠3 が同じロープ、枠2・枠4 がもう1本)。対象レーンのロープでなくて構いません。壁の線は外枠の外まで延びます。<b>レーンの4隅 A〜D</b>: 対象レーンの両側のロープが壁に接する位置です。水色の壁の線の近くをクリックすると、線の上に吸い付きます。A と C は同じロープ、B と D はもう一方のロープです。<b>5mライン</b>: 4隅を置くと、橙色の破線のガイドラインがプールサイドまで伸びます。その近くにある 5m・10m・15m・20m の目地をクリックしてください。どの線のどちら側かは自動で決まります。<b>手前と奥の両側</b>に置くと最も正確です。同じ列の目地なら、プールに近くても離れていても構いません。隠れているときは、離れたタイルや別のフレームで置くか、片側だけにします。先に 5m と 20m(ポールの立つ目地)を置くと、25cm ごとの黄色い目盛りがカーソルの高さに出るので、10m と 15m はタイルの枚数(ポールから20枚)を確かめながら選べます。「5m 手前」などのボタンを押すと、その場所を拡大します。<b>レーンを変えるときは、レーンの4隅だけを置き直せば、外枠と5mラインはそのまま使えます</b>。腰トレースを使う場合は、レーン幅にロープの中心間の実寸を入れてください。</p>
+    <p class="hint" id="hintPole"><b>ポール4点</b>: フラッグのポールの根元です。スタート側の2本が 5m、反対側の2本が 20m(短水路。スタート壁からの距離)。人で隠れているときは、見えるフレームに移ってから置けます。<b>ロープ A〜D</b>: 対象レーンの両側のロープが壁に接する位置です。距離の計算には使わず、レーンの範囲と検算に使います。ロープの色は使いません。レーン幅は、腰トレースを使わないなら仮の値で構いません。<b>腰トレースを使う場合は、ロープの中心間の実寸を入れてください</b>。</p>
+    <p class="hint" id="hintRope">基準はスタート壁からの距離で入れます(壁なら 0 と 25、ロープの色の切替なら 5 と 20。長水路の奥側カメラなら 25 と 50 など)。<b>A と C は同じロープ</b>、B と D はもう一方のロープです。ロープの中心線が水面で基準線に当たる位置に置きます。レーン幅は、腰トレースを使わないなら仮の値で構いません。<b>腰トレースを使う場合は、ロープの中心間の実寸を入れてください</b>(泳者の中心は空欄ならレーンの真ん中)。スマホ映像などイベント記録だけに使う動画は、校正しなくて構いません。</p>
+    <div class="status" id="calibStatus"></div>
+  </div>
+
+  <div class="panel">
+    <h2 id="syncTitle">3 カメラ1 の時刻合わせ</h2>
+    <div class="row"><button class="pri" id="syncStart">このフレームを号令とする(レース 0.00 s)</button></div>
+    <div class="row"><button class="pri" id="syncRT">このフレームを足離れにする(公式RTで合わせる)</button></div>
+    <div class="row"><button id="toeSet">このフレームを足離れとして記録(参考RTを出す)</button><button id="toeGo">記録したフレームへ</button><button id="toeDel">足離れの記録を消す</button></div>
+    <div class="status" id="toeStatus"></div>
+    <div class="row">
+      <label class="f">公式記録で合わせる<select id="syncOfficial"></select></label>
+      <button id="syncOff">このフレームに合わせる</button>
+    </div>
+    <div class="row"><button id="commonSet">このフレームを共通イベントとして記録</button><button id="commonUse">このフレームを共通イベントに合わせる</button></div>
+    <p class="hint">公式RTがあるときは、足がスタート台を離れたフレームを表示して「公式RTで合わせる」を押すのが基本です(レース時刻 = 公式RT)。<b>公式RTがないとき</b>は、先に号令の音などで時刻を合わせ、足が離れた最初のフレームで「足離れとして記録」を押すと、参考RTが出ます。時刻合わせは変わりません。足離れが映らないカメラは、公式スプリット・公式タイムのタッチ、または号令の音(映像の上の「音声波形を表示」で号令のフレームを探す。音はカメラまでの距離のぶん遅れて届くので、15mで約0.04秒遅れます)で合わせるか、すでに合わせたカメラで記録した「共通イベント」(両方に映るエントリーなど)で合わせます。</p>
+    <div class="status" id="syncStatus"></div>
+  </div>
+
+</div>
+
+<div class="panel" id="ops">
+  <div class="ol"><span class="ln">モード</span><div class="barrow">
+    <button id="modeBlock">検算: 台先端</button><button id="modeHip">腰トレース</button><button id="modeEntry">着水点</button><button id="modeHead">頭頂トレース</button><span class="lbl" id="modeNote"></span>
+    <span id="entryBtns" class="barrow" hidden></span><span id="hipBtns" class="barrow" hidden></span></div></div>
+  <div class="ol"><span class="ln">イベント</span><span id="evBtns" class="barrow"></span></div>
+  <div class="ol"><span class="ln">Lap</span><div class="barrow"><span id="lapBtns" class="barrow"></span><span class="lbl" id="lapAuto"></span></div></div>
+</div>
+
+<details class="panel fold" id="foldPass"><summary>通過の確認(任意)<span class="sum">推定した通過を映像で確かめ、目視で直すとき</span></summary><div class="foldbody">
+  <span id="passBtns" class="barrow"></span>
+  <div class="barrow"><button id="passSet" disabled>このフレームで目視確定<kbd>P</kbd></button><button id="passClr" disabled>目視を取り消す</button></div>
+  <p class="hint">地点を押すと推定のフレームへ移り、桃色の線が出ます。頭が線に重なるのがはっきり見えるときだけ確定してください。</p>
+</div></details>
+
+<details class="panel fold" id="foldRec"><summary>4 記録した点とイベント<span class="sum" id="recSum"></span></summary><div class="foldbody">
+    <div class="row">
+      <label class="f">計算範囲 ±(m)<input type="number" id="win" step="0.1" value="1.5"></label>
+      <label class="f">Nフレーム送り<input type="number" id="step" min="1" step="1" value="6"></label>
+    </div>
+    <div class="lists">
+      <div><h3>頭頂の点</h3><div class="ptlist"><table id="ptTbl"></table></div></div>
+      <div><h3>イベント</h3><div class="ptlist"><table id="evTbl"></table></div></div>
+    </div>
+    <div class="row"><button id="clearPts">頭頂の点をすべて削除</button><button id="clearEv">イベントをすべて削除</button></div>
+  </div></details>
+
+<details class="panel fold" id="foldKeys"><summary>キー操作と記録のしかた</summary><div class="foldbody">
+  <div class="keys">
+    <span><kbd>←</kbd><kbd>→</kbd> 1フレーム</span><span><kbd>Shift</kbd>+矢印 Nフレーム</span><span><kbd>Space</kbd> 再生/停止</span>
+    <span>ホイール 拡大 / ドラッグ 移動 / <kbd>F</kbd> 全体表示</span><span><kbd>Backspace</kbd> 最後の頭頂の点を削除(頭頂トレースのときだけ)</span><span>準備の点: ドラッグで移動、クリックで選んで <kbd>Delete</kbd> で削除</span><span>頭頂・腰・着水点などの記録済みの点: クリックすると削除</span><span>頭頂の点の色: <b style="color:#22c55e">●</b>Lap1 <b style="color:#e05a00">●</b>Lap2 <b style="color:#ff2a2a">●</b>Lap3 <b style="color:#000;text-shadow:0 0 1px #fff">●</b>Lap4(黒)</span><span>着水点: 指先・頭頂・つま先が水面に入ったフレームでそれぞれクリック</span><span>検算: 台先端をクリック(位置0m・高さ=台の高さが出れば正しい)</span><span>腰トレース: 足離れから入水直前まで、腰骨のあたりをクリック</span>
+    <span>5mごとの通過: 地点を押すと推定のフレームへ移動。頭が桃色の線に重なるのがはっきり見えるときだけ <kbd>P</kbd> で目視確定</span>
+    <span><kbd>E</kbd> → 番号を確認して <kbd>Enter</kbd>(両端だけの記録でよい)</span><span>イベントキーを同じフレームでもう一度押すと取り消し</span>
+  </div>
+</div></details>
+</div>
+
+<div class="stack">
+  <div class="panel wide">
+    <div class="row" style="justify-content:space-between;align-items:center"><h2>5 結果</h2><span class="row"><button id="copyRes">結果をコピー(表計算用)</button><span class="hint" id="copyResMsg"></span></span></div>
+    <canvas id="chart" aria-label="距離と時刻のグラフ"></canvas>
+    <div id="results"></div>
+    <details class="more"><summary>計算のしかたと用語</summary><p class="hint">「±」は当てはめのばらつきから求めた ±1σ(クリックのばらつきによる誤差。腰の目印の取り方の違いなど系統的なずれは含みません。腰の点が4点以上で表示)。<b>通過時刻の区分</b>: 「目視」は線上の通過を見て確定した値、「推定」は前後の頭頂の点に直線 d = a + v·t を当てはめた値、「公式」は公式記録です。推定は、±計算範囲 に線を挟んで3点以上あればその点を、なければ手前と先の近い点を最大2点ずつ使います。浮き上がりと壁をまたいだ計算はしません。<b>ストローク区間泳速</b>: 各Lapの最初の1かきから最後の1かきまでにある頭の点(目視の通過を含む)すべてに直線を当てはめた傾きです。浮き上がり直後の勢いと壁の手前の減速も含みます。全体の値は、各Lapの値を時間で重み付けした平均です。区間・ターンの値は、両端の通過時刻(推定を含む)から計算しています。ターン損失 = ターンタイム(In5+Out10) − 基準タイム。基準タイムは、ターン直前の区間(短水路は In5 の手前5m。25m の壁なら 15→20m)の泳速で15m泳いだ場合の時間です。短水路では、基準区間のタイムが0.05秒ずれると、損失は約0.15秒変わります。<b>+ は遅い</b>(泳いだ場合よりターンで時間を損した)、<b>− は速い</b>(ターンで得をした)。</p></details>
+  </div>
+
+  <div class="panel wide">
+    <h2>6 データの保存と読み込み</h2>
+    <p class="hint">保存ファイル名: <span id="fnPreview" style="font-family:var(--f-num)"></span>(日付・大会名・泳者名は「1 レース」で入力)</p>
+    <div class="row">
+      <button class="pri" id="saveBtn">分析データを保存</button><button id="openBtn">保存したデータを開く</button>
+      <span class="hint" id="dataMsg"></span>
+    </div>
+    <input type="file" id="openFile" accept=".json,application/json" hidden>
+    <p class="hint">保存ファイル(.json)には、レース設定・校正・時刻合わせ・頭頂の点・イベントがすべて入ります(動画は入りません)。開いたあと、各カメラの動画を選び直してください。作業中の内容はこのブラウザにも自動で保存されます。</p>
+  </div>
+</div>
+
+<script>
+(function(){
+const VERSION='v13u',LS='race-analyzer-v2';
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),wrap=$('stagewrap');
+const CP={'25-25':[15,20],'25-50':[15,20,35,45],'25-100':[15,20,35,45,60,70,85,95],'50-50':[15,25,35,45],'50-100':[15,25,45,60,75,95]};
+const EV=[{t:'entry',k:'E',n:'エントリー'},{t:'breath',k:'B',n:'呼吸'},{t:'turn',k:'T',n:'回転開始'},{t:'breakout',k:'U',n:'浮き上がり'},{t:'wall',k:'W',n:'壁(目視)'}];
+const EVN=Object.fromEntries(EV.map(e=>[e.t,e.n]));
+// 回転開始は視認が難しいので新しく記録しない。過去のデータの表示のために名前だけ残す
+const EVB=EV.filter(e=>e.t!=='turn');
+const newSrc=i=>({name:'カメラ'+(i+1),fps:59.94,calib:[null,null,null,null],nearX:0,farX:25,laneW:2.5,offset:null,syncDesc:null,calibType:'tile',pcal:Array(8).fill(null),poleNear:5,poleFar:20,big:Array(4).fill(null),tile:{},tileB:{},tileVp:null,tileName:''});
+/* 校正の方式: tile = レーンの4隅 + プールサイドのタイルの目地で引く5mライン、pole = ポール4点(距離) + ロープ4点(レーンの範囲)、rope = ロープ4点 */
+const PN=['P1','P2','P3','P4','A','B','C','D'];
+const isPole=s=>s.calibType==='pole',isTile=s=>s.calibType==='tile',cal=s=>isPole(s)?s.pcal:s.calib,cname=(s,k)=>isPole(s)?PN[k]:'ABCD'[k];
+const refN=s=>isPole(s)?s.poleNear:s.nearX,refF=s=>isPole(s)?s.poleFar:s.farX;
+/* v12a までのデータには方式の項目がない。校正済みならロープ方式のまま使う */
+function normSrc(s,pool){if(!s.calibType)s.calibType=s.calib.some(Boolean)||+pool===50?'rope':'pole';if(!s.pcal)s.pcal=Array(8).fill(null);s.poleNear??=5;s.poleFar??=20;s.big??=Array(4).fill(null);s.tile??={};s.tileB??={};s.tileVp??=null;s.tileName??='';shareRopes(s);}
+/* レーンの4隅 A〜D は両方の方式で同じ順。今の方式に1点もなければ、もう一方の方式の点を使う */
+function shareRopes(s){const p=isPole(s),to=p?s.pcal.slice(4):s.calib,from=p?s.calib:s.pcal.slice(4);if(to.some(Boolean)||!from.some(Boolean))return false;
+  from.forEach((q,k)=>{const c=q?[...q]:null;if(p)s.pcal[4+k]=c;else s.calib[k]=c;});return true;}
+let S={version:VERSION,race:{pool:25,dist:50,stroke:'自由形',rt:null,final:null,splits:{}},sources:[newSrc(0)],points:[],events:[],entry:{},hip:[],toeCheck:null,toeOff:null,passes:{},win:1.5,step:6,auto:true,common:null,sample:false};
+const R={bigK:0,sel:null,hot:null,drag:false,pick:false,files:[],audio:[],waveOn:false,note:[],waveSound:false,snd:null,waveSpan:2,sound:false,cur:0,vids:[],ready:[],frame:[],total:[],view:[],H:[],Hi:[],HPi:[],calWhy:[],calWall:[],T:[],vp:[],G:[],hov:null,pass:null,A:null,mode:null,prep:true,active:0,lapManual:1,playing:false,cursor:null};
+
+/* ---------- utils ---------- */
+const fmt=(x,d=2)=>x==null||!isFinite(x)?'—':x.toFixed(d);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const srcColor=i=>[css('--accent'),css('--cam2'),css('--cam3')][i%3];
+let toastT=null;
+function toast(m,bad){const t=$('toast');t.textContent=m;t.className='toast'+(bad?' bad':'');t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,bad?4000:1500);}
+const src=()=>S.sources[R.cur];
+const vt=(s,f)=>f/S.sources[s].fps;
+const rtm=(s,f)=>vt(s,f)-(S.sources[s].offset??0);
+/* 参考RT = 目視の足離れのレース時刻。公式RTで時刻を合わせたカメラでは、入れた公式RTがそのまま戻るだけなので出さない */
+function refRT(){const q=S.toeOff,s=q&&S.sources[q.src];if(!s)return null;const d=s.syncDesc||'',by=o=>/^足離れ/.test(o.syncDesc||'');
+  const why=s.offset==null?'sync':by(s)||(/^共通イベント/.test(d)&&S.sources.some(by))?'official':'';return{t:why?null:rtm(q.src,q.frame),e:1/s.fps,why};}
+const L=()=>+S.race.pool,D=()=>+S.race.dist,nLaps=()=>D()/L();
+const walls=()=>{const a=[];for(let k=1;k<nLaps();k++)a.push(k*L());return a;};
+const cps=()=>CP[L()+'-'+D()]||[];
+
+/* ---------- homography ---------- */
+function solve(A,b){const n=b.length;const M=A.map((r,i)=>[...r,b[i]]);
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    if(Math.abs(M[p][c])<1e-12)return null;[M[c],M[p]]=[M[p],M[c]];
+    for(let r=0;r<n;r++)if(r!==c){const f=M[r][c]/M[c][c];for(let k=c;k<=n;k++)M[r][k]-=f*M[c][k];}}
+  return M.map((r,i)=>r[n]/r[i]);}
+function homog(s,d){const A=[],b=[];for(let i=0;i<4;i++){const[u,v]=s[i],[X,Y]=d[i];
+  A.push([u,v,1,0,0,0,-u*X,-v*X]);b.push(X);A.push([0,0,0,u,v,1,-u*Y,-v*Y]);b.push(Y);}return solve(A,b);}
+const ap=(h,u,v)=>{const w=h[6]*u+h[7]*v+1;return[(h[0]*u+h[1]*v+h[2])/w,(h[3]*u+h[4]*v+h[5])/w];};
+const mul3=(a,b)=>{const o=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)o.push(a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j]);return o.map(x=>x/o[8]);};
+/* ポール方式: 距離 X はポール4点だけで決める。ロープは横方向(レーン幅)の目盛りにだけ使う */
+function poleH(i,s){const P=s.pcal,n=s.poleNear,f=s.poleFar;
+  if(!P.slice(0,4).every(Boolean)||n===f)return;
+  const q=[P[0],P[1],P[3],P[2]],sg=q.map((a,k)=>{const b=q[(k+1)%4],c=q[(k+2)%4];return Math.sign((b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]));});
+  if(!sg[0]||sg.some(x=>x!==sg[0])){R.calWhy[i]='ポール4点の並びが交差しています。P1・P3 がプールの奥側、P2・P4 が手前側になっているか確認してください。';return;}
+  const W=[[n,0],[n,1],[f,0],[f,1]],hp=homog(P.slice(0,4),W),hi=homog(W,P.slice(0,4));if(!hp||!hi)return;R.HPi[i]=hi;
+  if(!P.slice(4).every(Boolean))return;
+  const[a,b,c,d]=P.slice(4).map(p=>ap(hp,...p));
+  if(!(c[0]-a[0]>5&&d[0]-b[0]>5)){R.calWhy[i]='ロープの点の左右が逆か、近すぎます。A・B がスタート側、C・D が反対側です。';return;}
+  const s1=(c[1]-a[1])/(c[0]-a[0]),s2=(d[1]-b[1])/(d[0]-b[0]),m=(s1+s2)/2,a1=(a[1]+c[1])/2-m*(a[0]+c[0])/2,a2=(b[1]+d[1])/2-m*(b[0]+d[0])/2,g=a2-a1;
+  if(!((b[1]-a[1])*(d[1]-c[1])>0)||Math.abs(s1-s2)*L()>0.5*Math.abs(g)){R.calWhy[i]='2本のロープが平行になっていません。A と C が同じロープ、B と D がもう一方のロープか確認してください。';return;}
+  const w=s.laneW||2.5;R.calWall[i]=[a[0],b[0],c[0],d[0]];
+  R.H[i]=mul3([1,0,0,-m*w/g,w/g,-a1*w/g,0,0,1],[...hp,1]).slice(0,8);R.Hi[i]=mul3([...hi,1],[1,0,0,m,g/w,a1,0,0,1]).slice(0,8);}
+/* タイル方式: レーンの4隅で基本の距離を決め、プールサイドの目地を通る5mラインで途中を直す。
+   目地は1ラインに1点でよい(プールから近くても遠くてもよい)。プールを横切る線はすべて平行なので、画面では1点(消失点)に集まる */
+const lineXs=s=>{const a=Math.min(s.nearX,s.farX),b=Math.max(s.nearX,s.farX),o=[];for(let X=Math.floor(a/5)*5+5;X<b;X+=5)o.push(X);return o;};
+/* 目地は手前側 tile と奥側 tileB に分けて持つ。片側だけでも、両側でもよい */
+const SIDE={tile:'手前',tileB:'奥'};
+const tileXs=s=>lineXs(s).filter(X=>s.tile[X]||s.tileB[X]);
+const tilePts=s=>lineXs(s).flatMap(X=>['tile','tileB'].filter(k=>s[k][X]).map(k=>({X,k,uv:s[k][X]})));
+const nextLine=s=>lineXs(s).find(X=>!s.tile[X]&&!s.tileB[X]);
+const h3=p=>[p[0],p[1],1],meet=(a,b)=>{const q=cross(a,b);return[q[0]/q[2],q[1]/q[2]];};
+/* 線形の最小二乗。列ベクトルの並び Q と右辺 b(直交化して解くので、条件の悪い式でも桁落ちしにくい) */
+function lsq(Q,b){const n=Q.length,R=[],d=(a,b)=>a.reduce((q,v,i)=>q+v*b[i],0);Q=Q.map(q=>[...q]);b=[...b];
+  for(let k=0;k<n;k++){R[k]=Array(n).fill(0);for(let r=0;r<2;r++)for(let j=0;j<k;j++){const c=d(Q[j],Q[k]);R[j][k]+=c;Q[k]=Q[k].map((v,i)=>v-c*Q[j][i]);}const l=Math.sqrt(d(Q[k],Q[k]));if(!(l>1e-300))return null;R[k][k]=l;Q[k]=Q[k].map(v=>v/l);}
+  const y=Q.map(q=>{const c=d(q,b);b=b.map((v,i)=>v-c*q[i]);return c;}),x=Array(n).fill(0);for(let k=n-1;k>=0;k--){let v=y[k];for(let j=k+1;j<n;j++)v-=R[k][j]*x[j];x[k]=v/R[k][k];}return x;}
+/* 非線形の最小二乗(LM法)。res が返す値の二乗和を最小にする */
+function lm(h,res,n=200){const sq=r=>r.reduce((q,v)=>q+v*v,0);let e=res(h),E=sq(e),lam=1e-3,J=null;if(!isFinite(E))return null;
+  for(let it=0;it<n&&E>1e-22;it++){if(!J)J=h.map((v,k)=>{const d=1e-6*Math.max(Math.abs(v),1e-1),a=[...h],b=[...h];a[k]+=d;b[k]-=d;const p=res(a),q=res(b);return p.map((x,j)=>(x-q[j])/(2*d));});
+    const D=J.map(a=>Math.sqrt(sq(a))||1),st=lsq(J.map((a,k)=>[...a.map(v=>v/D[k]),...J.map((_,j)=>j===k?Math.sqrt(lam):0)]),[...e.map(v=>-v),...J.map(()=>0)]);if(!st)break;
+    const g=h.map((v,k)=>v+st[k]/D[k]),r=res(g),F=sq(r);if(F<E){const stop=E-F<1e-10*E;h=g;e=r;E=F;J=null;lam=Math.max(lam/8,1e-16);if(stop)break;}else{lam*=6;if(lam>1e8)break;}}
+  return{h,e,E};}
+/* 4隅(縦横とも既知)と目地(X だけ既知)に、画素の誤差が最小になる射影変換を当てはめる。
+   目地の誤差は「点と、その距離の線との間隔」で測るので、線の上のどこを打ってもよい。
+   G は (スタート壁からの距離, レーン幅を1とした横位置) → 画素 の3×3行列(縦に並べた9個) */
+const CORN=[[0,0],[0,1],[1,0],[1,1]];
+const lineErr=(h,t,u)=>{const l=cross([h[0]*t+h[2],h[3]*t+h[5],h[6]*t+1],[h[1],h[4],h[7]]);return dot(l,h3(u))/Math.hypot(l[0],l[1]);};
+const toG=(h,c,s)=>{const x0=s.nearX,dx=s.farX-s.nearX,g=[h[0]*1000+c[0]*h[6],h[1]*1000+c[0]*h[7],h[2]*1000+c[0],h[3]*1000+c[1]*h[6],h[4]*1000+c[1]*h[7],h[5]*1000+c[1],h[6],h[7],1];return mul3(g,[1/dx,0,-x0/dx,0,1,0,0,0,1]);};
+/* 未知数は4隅の画素の位置。cam を渡すと「1台のカメラで撮った平面」という条件(画素は正方形、レンズの中心は画面の中央)も加える */
+function cornerFit(s,cam,from,bare){const c=cam||[0,1].map(k=>s.calib.reduce((q,p)=>q+p[k],0)/4),n=p=>[(p[0]-c[0])/1000,(p[1]-c[1])/1000],x0=s.calib.flatMap(n),dx=s.farX-s.nearX,w=s.laneW||2.5;
+  const P=(bare?[]:tilePts(s)).map(p=>[(p.X-s.nearX)/dx,n(p.uv)]),H=x=>homog(CORN,[0,2,4,6].map(j=>[x[j],x[j+1]]));if(!H(x0))return null;
+  const eq=h=>{const a=[h[0]/dx,h[3]/dx,h[6]/dx],b=[h[1]/w,h[4]/w,h[7]/w];return[a[0]*b[0]+a[1]*b[1],a[2]*b[2],a[0]**2+a[1]**2-b[0]**2-b[1]**2,a[2]**2-b[2]**2];},g=x=>{const q=eq(H(x));return q[0]*q[3]-q[2]*q[1];};
+  let k=0;if(cam){const d=1e-6;k=30/Math.hypot(...x0.map((_,j)=>{const a=[...x0],b=[...x0];a[j]+=d;b[j]-=d;return(g(a)-g(b))/(2*d);}));if(!isFinite(k))return null;}
+  const q=lm(from?from.flatMap(n):x0,x=>{const h=H(x);return h?[...x.map((v,j)=>v-x0[j]),...P.map(([t,u])=>lineErr(h,t,u)),...(cam?[k*g(x)]:[])]:[NaN];});if(!q)return null;const h=H(q.h);
+  if(cam){const e=eq(h);if(!(-(e[0]*e[1]+e[2]*e[3])>0))return null;q.e.pop();}
+  const m=[h[1]*1000+c[0]*h[7],h[4]*1000+c[1]*h[7],h[7]],l=Math.hypot(...m);if(!(l>0)||!isFinite(l))return null;return{vp:m.map(x=>x/l),px:Math.max(...q.e.map(Math.abs))*1000,G:toG(h,c,s),E:q.E,uv:[0,2,4,6].map(j=>[q.h[j]*1000+c[0],q.h[j+1]*1000+c[1]])};}
+/* 出発点を2つ(打った4隅と、カメラの条件を加えた4隅)試し、よく合うほうを使う。片方だけだと、まれに誤った答えで止まる */
+/* 外枠: 0m と 25m の壁に、同じ2本のロープ(なるべく離れた2本)が接する4点。これがそろえば、距離の基準は細長いレーンの4隅ではなく外枠で決める */
+const BN=['枠1','枠2','枠3','枠4'],hasBig=s=>isTile(s)&&s.big.every(Boolean),baseOf=s=>hasBig(s)?{...s,calib:s.big}:s;
+const bigWall=(s,X)=>X===s.nearX?cross(h3(s.big[0]),h3(s.big[1])):cross(h3(s.big[2]),h3(s.big[3]));
+const foot=(l,p)=>{const d=(l[0]*p[0]+l[1]*p[1]+l[2])/(l[0]**2+l[1]**2);return[p[0]-l[0]*d,p[1]-l[1]*d];};
+/* レーンの4隅の横位置を外枠の座標で読み、同じロープの両端(A と C、B と D)の平均をとって、ゆがみのない4隅にする */
+function laneFrom(G,s){const g=inv3(G),y=s.calib.map(p=>ap(g,...p)[1]),a=(y[0]+y[2])/2,b=(y[1]+y[3])/2;return{uv:[ap(G,s.nearX,a),ap(G,s.nearX,b),ap(G,s.farX,a),ap(G,s.farX,b)],skew:Math.max(Math.abs(y[0]-y[2]),Math.abs(y[1]-y[3]))/Math.abs(a-b)};}
+function tileFit(s0){const s=baseOf(s0);if(hasBig(s0))return cornerFit(s);const a=cornerFit(s),g=s.vw?cornerFit(s,[s.vw/2,s.vh/2],null,true):null,b=g?cornerFit(s,null,g.uv):null;return a&&b?(b.E<a.E*(1-1e-6)?b:a):a||b;}
+const tileVpOf=s=>{const q=tileFit(s);return q&&q.vp;};
+/* 4隅だけ(か目地が1本だけ)のときのガイドライン。レーンの幅は画面では狭いので、4隅だけの射影変換ではプールサイドで大きくずれる。
+   カメラの条件を加えて、ずれを小さくする */
+function guideFit(s,vw,vh){const c=[vw/2,vh/2],g=cornerFit(s,c,null,true),q=g&&tilePts(s).length?cornerFit(s,c,g.uv):g;return q&&q.px<15*vw/3840?q.G:null;}
+/* ガイドライン用の行列。目地が2本以上なら目地も入れた当てはめ、それまではカメラの条件を加えた当てはめ */
+function guideG(i,s0){const s=baseOf(s0),big=hasBig(s0);if(!s.calib.every(Boolean)||s.farX===s.nearX)return null;const v=R.vids[i],vw=(v&&v.videoWidth)||s.vw,vh=(v&&v.videoHeight)||s.vh;
+  /* 目地が4隅と合わないときは、目地を使わず4隅だけから引く(前のレースの点に引きずられないように) */
+  const q=tileXs(s).length?tileFit(s):null,ok=q&&q.px*3840/(s.vw||3840)<=30;if(ok&&tileXs(s).length>1)return q.G;
+  const b={...s,tile:{},tileB:{}},g=vw&&!big?guideFit(ok?s:b,vw,vh):null;if(g)return g;const e=tileFit(b);return e&&e.G;}
+/* 残っている(読み込んだ)5mラインが、スタート側が左右逆のレースのものなら、距離を入れ替える(5m↔20m、10m↔15m)。
+   そのままでは合わず、入れ替えるとよく合うときだけ */
+const crossed=c=>{const o=(a,b,p)=>Math.sign((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])),[A,B,C,D]=c,x=(a,b,p,q)=>o(a,b,p)!==o(a,b,q)&&o(p,q,a)!==o(p,q,b);return x(A,C,B,D)?1:x(A,B,C,D)?2:0;};
+const mirX=(s,o)=>Object.fromEntries(Object.entries(o).map(([X,p])=>[s.nearX+s.farX-X,p]));
+function flipAll(s){s.big=[s.big[2],s.big[3],s.big[0],s.big[1]];s.tile=mirX(s,s.tile);s.tileB=mirX(s,s.tileB);s.tileVp=null;s.tileName='';}
+function fixDir(i,s){if(R.drag)return;const bs=baseOf(s);if(!bs.calib.every(Boolean)||s.calibLocked||!tileXs(s).length||s.farX===s.nearX||crossed(bs.calib))return;const k=3840/(s.vw||3840),a=tileFit(s);if(a&&a.px*k<=30)return;
+  const m=X=>s.nearX+s.farX-X;if(!lineXs(s).every(X=>lineXs(s).includes(m(X))))return;const fl=o=>Object.fromEntries(Object.entries(o).map(([X,p])=>[m(+X),p])),t={...s,tile:fl(s.tile),tileB:fl(s.tileB)},b=tileFit(t);
+  if(!b||b.px*k>15)return;s.tile=t.tile;s.tileB=t.tileB;s.tileName='';s.tileVp=null;setTimeout(()=>{toast('残っていた5mラインはスタート側が逆だったので、距離を左右入れ替えました(5m↔20m など)',true);save();},0);}
+const inv3=m=>{const a=m.slice(0,3),b=m.slice(3,6),c=m.slice(6),x=cross(b,c),y=cross(c,a),z=cross(a,b),d=z[2];return[x[0],y[0],z[0],x[1],y[1],z[1],x[2],y[2],z[2]].map(v=>v/d);};
+/* 5mライン(画面の直線)。両側に目地があれば2点を結ぶ。片側だけなら、もう一方の向きは計算した向き。目地がなければガイド */
+const vpLine=(i,X)=>{const s=S.sources[i],T=R.T[i],G=R.G[i],vp=R.vp[i];if(T&&vp)return cross(h3(ap(R.Hi[i],T.inv(X),(s.laneW||2.5)/2)),vp);return G?cross(h3(ap(G,X,0)),h3(ap(G,X,1))):null;};
+function tileLine(i,X){const s=S.sources[i],a=s.tile[X],b=s.tileB[X],vp=R.vp[i];if(a&&b)return cross(h3(a),h3(b));if((a||b)&&vp)return cross(h3(a||b),vp);
+  if((a||b)&&R.G[i]){const G=R.G[i];return cross(h3(a||b),[G[1],G[4],G[7]]);}return vpLine(i,X);}
+/* クリックした所が、どの5mラインのどちら側か。ガイドに一番近い線を選ぶ */
+const inPool=(s,Y)=>hasBig(s)?Y>0&&Y<1:Y>-0.1&&Y<1.1;
+function pickLine(i,uv){const s=S.sources[i],G=R.G[i];if(!G)return{why:'先に外枠かレーンの4隅を置いてください'};
+  const[X0,Y]=ap(inv3(G),...uv);if(inPool(s,Y))return{why:(hasBig(s)?'プールの中':'レーンの中')+'です。プールサイドの目地をクリックしてください'};
+  const c=ap(G,X0,.5),k=uv[1]>c[1]?'tile':'tileB';let best=null;for(const X of lineXs(s)){const d=Math.abs(X0-X);if(!best||d<best.d)best={X,d};}
+  return best&&best.d<=(tileXs(s).length<2?1.6:1.2)?{X:best.X,k}:{why:'5mのガイドラインから離れています。線の近くの目地をクリックしてください'};}
+
+/* 点を通るなめらかな曲線(3次)。端の外は直線で延ばす */
+function curve(x,y){const n=x.length,h=x.slice(1).map((v,i)=>v-x[i]),A=Array.from({length:n},()=>Array(n).fill(0)),B=Array(n).fill(0);
+  for(let i=1;i<n-1;i++){A[i][i-1]=h[i-1];A[i][i]=2*(h[i-1]+h[i]);A[i][i+1]=h[i];B[i]=6*((y[i+1]-y[i])/h[i]-(y[i]-y[i-1])/h[i-1]);}
+  A[0][0]=h[1];A[0][1]=-h[0]-h[1];A[0][2]=h[0];A[n-1][n-3]=h[n-2];A[n-1][n-2]=-h[n-3]-h[n-2];A[n-1][n-1]=h[n-3];
+  const M=solve(A,B);if(!M||M.some(v=>!isFinite(v)))return null;
+  const sl=(i,t)=>(y[i+1]-y[i])/h[i]-h[i]*(2*M[i]+M[i+1])/6+M[i]*t+(M[i+1]-M[i])*t*t/(2*h[i]);
+  const f=v=>{if(v<=x[0])return y[0]+sl(0,0)*(v-x[0]);if(v>=x[n-1])return y[n-1]+sl(n-2,h[n-2])*(v-x[n-1]);let i=0;while(i<n-2&&v>x[i+1])i++;const t=v-x[i];
+    return y[i]+((y[i+1]-y[i])/h[i]-h[i]*(2*M[i]+M[i+1])/6)*t+M[i]/2*t*t+(M[i+1]-M[i])/(6*h[i])*t*t*t;};
+  const inv=v=>{let a=x[0]-60,b=x[n-1]+60;for(let k=0;k<50;k++){const m=(a+b)/2;if(f(m)<v)a=m;else b=m;}return(a+b)/2;};
+  let lo=Infinity,hi=-Infinity;for(let k=0;k<=200;k++){const v=x[0]+(x[n-1]-x[0])*k/200,d=(f(v+1e-3)-f(v-1e-3))/2e-3;lo=Math.min(lo,d);hi=Math.max(hi,d);}
+  return{f,inv,lo,hi};}
+/* 線の上の距離どうしの射影の式 X = (a·k+b)/(c·k+1)。最小二乗で合わせる */
+function proj1(K){const A=[[0,0,0],[0,0,0],[0,0,0]],B=[0,0,0];K.forEach(([k,X])=>{const r=[k,1,-X*k];for(let a=0;a<3;a++){B[a]+=r[a]*X;for(let b=0;b<3;b++)A[a][b]+=r[a]*r[b];}});
+  const q=solve(A,B);if(!q||q.some(x=>!isFinite(x)))return null;const[a,b,c]=q;if(K.some(([k])=>c*k+1<=0.05)||a-b*c<=0)return null;
+  return{f:k=>(a*k+b)/(c*k+1),inv:X=>(X-b)/(a-c*X)};}
+function tileH(i,s){R.vp[i]=s.tileVp;const Xs=tileXs(s),w=s.laneW||2.5;
+  const big=hasBig(s),bc=big?crossed(s.big):0,G=R.G[i];if(bc){R.vp[i]=R.G[i]=null;R.calWhy[i]=bc===1?'外枠の順番が違います(枠1→枠3 と 枠2→枠4 の線が交差しています)。枠1 と 枠3、枠2 と 枠4 が、それぞれ同じロープになるように置き直してください。':'外枠の順番が違います。枠1・枠2 がスタート側、枠3・枠4 が反対側です。';return;}
+  if(big&&G&&Xs.length)R.vp[i]=(tileFit(s)||{}).vp||null;
+  if(!s.calib.every(Boolean)||s.farX===s.nearX)return;
+  const W=[[s.nearX,0],[s.nearX,w],[s.farX,0],[s.farX,w]],ln=big&&G&&!crossed(s.calib)?laneFrom(G,s):null,cal4=ln?ln.uv:s.calib,H=homog(cal4,W),Hi=homog(W,cal4);if(!H||!Hi)return;
+  const cr=crossed(s.calib);if(cr){R.vp[i]=R.G[i]=null;R.calWhy[i]=cr===1?'4隅の順番が違います(A→C と B→D の線が交差しています)。A と C、B と D がそれぞれ同じロープになるように置き直してください。':'4隅の順番が違います(A-B と C-D の線が交差しています)。A・B がスタート側、C・D が反対側です。';return;}
+  const bad='置いてある目地が、今の4隅と合いません(前のレースやカメラを動かす前の点が残っている可能性があります)。橙色のガイドラインは4隅だけから引いています。「5mラインを削除」を押して置き直すか、A〜D の点を確認してください。';
+  if(ln&&ln.skew>.6){R.calWhy[i]='レーンの4隅が合いません。A と C、B と D がそれぞれ同じロープの両端になっているか確認してください(画面の細い破線が、置いた点と同じロープの行き先です)。';return;}
+  if(Xs.length<2){if(!s.tileVp&&!big)R.vp[i]=null;return;}
+
+  const fit=tileFit(s),vp=(!big&&s.tileVp)||(fit&&fit.vp);if(!vp){R.calWhy[i]=bad;R.vp[i]=null;return;}R.vp[i]=vp;
+  const ax=cross(h3(ap(Hi,s.nearX,w/2)),h3(ap(Hi,s.farX,w/2))),lnV=(X,v)=>s.tile[X]&&s.tileB[X]?cross(h3(s.tile[X]),h3(s.tileB[X])):cross(h3(s.tile[X]||s.tileB[X]),v),at=(X,v)=>ap(H,...meet(lnV(X,v),ax))[0],on=(u,v)=>ap(H,...meet(cross([u,v,1],vp),ax))[0];
+  /* 外枠があるときは、置いた壁の線そのものを 0m・25m にする(目地と一緒に当てはめた線は、レンズのゆがみの分だけずれることがある) */
+  const wa=X=>big?ap(H,...meet(bigWall(s,X),ax))[0]:X,K=[[wa(s.nearX),s.nearX],[wa(s.farX),s.farX],...Xs.map(X=>[at(X,vp),X])].sort((a,b)=>a[1]-b[1]);
+  /* 4隅だけの距離は途中で大きくずれることがあるので、まず射影の式 m で全体を合わせ、残り(レンズのゆがみ)を曲線で直す */
+  const m=K.every(q=>isFinite(q[0]))?proj1(K):null;if(!m||K.some((q,j)=>Math.abs(m.f(q[0])-q[1])>1||(j&&!(q[0]>K[j-1][0])))){R.calWhy[i]=bad;R.vp[i]=null;return;}
+  const c0=curve(K.map(q=>m.f(q[0])),K.map(q=>q[1]));if(!c0||c0.lo<0.6||c0.hi>1.6){R.calWhy[i]=bad;R.vp[i]=null;return;}
+  const c={f:v=>c0.f(m.f(v)),inv:X=>m.inv(c0.inv(X)),res:Math.max(...K.map(q=>Math.abs(m.f(q[0])-q[1])))};
+  let vd=0;if(s.tileVp&&!big){const o=fit&&fit.vp;if(o)vd=Math.max(...Xs.map(X=>Math.abs(at(X,o)-at(X,vp))));}
+  const px=fit?fit.px*3840/(s.vw||3840):0;if(px>30){R.calWhy[i]=bad;R.vp[i]=null;return;}
+  R.T[i]={...c,on,vp,ax,K,vd,px};R.H[i]=H;R.Hi[i]=Hi;}
+/* 画素 → 距離、距離とレーンの横位置 → 画素。タイル方式では5mラインで直した値になる */
+const xOf=(i,u,v)=>{const T=R.T[i];return T?T.f(T.on(u,v)):ap(R.H[i],u,v)[0];};
+const pxOf=(i,X,Y)=>{const T=R.T[i],Hi=R.Hi[i];if(!T)return ap(Hi,X,Y);const s=S.sources[i],x=T.inv(X);if(X===s.nearX||X===s.farX)return ap(Hi,x,Y);
+  return meet(cross(h3(ap(Hi,x,(s.laneW||2.5)/2)),T.vp),cross(h3(ap(Hi,s.nearX,Y)),h3(ap(Hi,s.farX,Y))));};
+function recalcH(i){const s=S.sources[i];R.H[i]=R.Hi[i]=R.HPi[i]=R.calWall[i]=R.T[i]=R.vp[i]=R.G[i]=null;R.calWhy[i]='';
+  if(isPole(s))poleH(i,s);
+  else if(isTile(s)){fixDir(i,s);R.G[i]=guideG(i,s);tileH(i,s);
+    /* 前から引き継いだ線の向きだけが合わないときは、今の4隅から計算し直す */
+    if(R.calWhy[i]&&s.tileVp&&!hasBig(s)&&!s.calibLocked&&!crossed(s.calib)){const q=tileFit(s);if(q&&q.px*3840/(s.vw||3840)<=15){s.tileVp=null;R.calWhy[i]='';tileH(i,s);}}}
+  else if(s.calib.every(Boolean)&&s.farX!==s.nearX){const w=s.laneW||2.5,W=[[s.nearX,0],[s.nearX,w],[s.farX,0],[s.farX,w]];R.H[i]=homog(s.calib,W);R.Hi[i]=homog(W,s.calib);}
+  if(R.H[i]){for(const p of S.points)if(p.src===i&&p.uv)p.x=xOf(i,...p.uv);
+    for(const e of Object.values(S.entry||{}))if(e&&e.src===i&&e.uv)e.x=xOf(i,...e.uv);}}
+
+/* ---------- laps ---------- */
+const evTimes=type=>S.events.filter(e=>e.type===type).map(e=>rtm(e.src,e.frame)).sort((a,b)=>a-b);
+function wallTime(k){const o=S.race.splits[k*L()];if(o!=null&&o!=='')return{t:+o,ref:false};
+  const w=evTimes('wall')[k-1];return w!=null?{t:w,ref:true}:null;}
+function boundary(k){const w=wallTime(k);if(w)return w.t;const T=evTimes('turn')[k-1];return T!=null?T:null;}
+function lapAt(t){let lap=1;for(let k=1;k<nLaps();k++){const b=boundary(k);if(b==null)return null;if(t>b)lap=k+1;else break;}return lap;}
+const autoLap=t=>lapAt(t);
+const effLap=o=>lapAt(rtm(o.src,o.frame))??o.lap;
+function curLap(){const a=autoLap(rtm(R.cur,R.frame[R.cur]||0));return a??R.lapManual;}
+const dist=p=>{const k=effLap(p);return k%2===1?(k-1)*L()+p.x:k*L()-p.x;};
+
+/* ---------- view & drawing ---------- */
+function sizeCanvas(){const r=wrap.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);ctx.setTransform(d,0,0,d,0,0);return r;}
+function fit(){const i=R.cur,v=R.vids[i];if(!R.ready[i])return;const r=wrap.getBoundingClientRect();
+  const s=Math.min(r.width/v.videoWidth,r.height/v.videoHeight);R.view[i]={s,ox:(r.width-v.videoWidth*s)/2,oy:(r.height-v.videoHeight*s)/2};draw();}
+const V=()=>R.view[R.cur]||{s:1,ox:0,oy:0};
+const toS=(u,v)=>{const w=V();return[u*w.s+w.ox,v*w.s+w.oy];};
+const toV=(x,y)=>{const w=V();return[(x-w.ox)/w.s,(y-w.oy)/w.s];};
+function draw(){const r=sizeCanvas(),i=R.cur;ctx.fillStyle=css('--stage');ctx.fillRect(0,0,r.width,r.height);
+  $('drop').hidden=!!R.ready[i];
+  if(!R.ready[i]){hud();return;}
+  const v=R.vids[i],w=V(),s=src(),Hi=R.Hi[i],H=R.H[i];
+  ctx.imageSmoothingEnabled=w.s<2;ctx.drawImage(v,w.ox,w.oy,v.videoWidth*w.s,v.videoHeight*w.s);
+  if(R.HPi[i]&&(R.mode==='calib'||R.mode==='cal')){ctx.lineWidth=1.5;ctx.font='600 12px '+css('--f-num');
+    for(let X=5;X<L();X+=5){const m=X===s.poleNear||X===s.poleFar,p=toS(...ap(R.HPi[i],X,0)),q=toS(...ap(R.HPi[i],X,1));ctx.strokeStyle=ctx.fillStyle=m?'#ff4040':'#ffb020';ctx.setLineDash(m?[]:[8,6]);
+      ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();ctx.setLineDash([]);ctx.fillText(X+'m'+(m?'':'(推定)'),q[0]+8,q[1]+14);}}
+  const tl=isTile(s)&&isCal(R.mode);if(tl){drawBig(i,s);drawLines(i,s);}
+  if(Hi){const lw=s.laneW||2.5;ctx.lineWidth=1.5;ctx.font='600 12px '+css('--f-num');
+    const seg=(a,b,c)=>{const p=toS(...pxOf(i,...a)),q=toS(...pxOf(i,...b));ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();return q;};
+    const lo=Math.min(refN(s),refF(s)),hi=Math.max(refN(s),refF(s)),x0=Math.max(0,Math.floor((lo-5)/5)*5),x1=Math.min(L(),Math.ceil((hi+5)/5)*5);
+    ctx.setLineDash([6,4]);seg([x0,0],[x1,0],'rgba(255,255,255,.55)');seg([x0,lw],[x1,lw],'rgba(255,255,255,.55)');ctx.setLineDash([]);
+    for(let X=x0;X<=x1;X+=5){if(tl)break;const q=seg([X,-0.4*lw],[X,1.4*lw],X===refN(s)||X===refF(s)?'rgba(255,255,255,.85)':'#ffd23f');ctx.fillStyle='#ffd23f';ctx.fillText(X+'m',q[0]+4,q[1]);}
+    if(R.pass!=null&&R.mode!=='calib'&&R.mode!=='cal'){const k=Math.floor(R.pass/L())+1,X=k%2===1?R.pass-(k-1)*L():k*L()-R.pass;ctx.lineWidth=2.5;const q=seg([X,-0.4*lw],[X,1.4*lw],PINK);ctx.fillStyle=PINK;ctx.fillText(R.pass+'m 通過',q[0]+4,q[1]+14);}}
+  cal(s).forEach((p,k)=>{if(!p)return;const[x,y]=toS(...p);ctx.strokeStyle=css('--rope');ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.stroke();ctx.beginPath();ctx.moveTo(x-12,y);ctx.lineTo(x+12,y);ctx.moveTo(x,y-12);ctx.lineTo(x,y+12);ctx.stroke();
+    ctx.fillStyle=css('--rope');ctx.font='700 14px '+css('--f-ui');ctx.fillText(cname(s,k),x+9,y-9);});
+  for(const p of S.points){if(p.src!==i||!p.uv)continue;const[x,y]=toS(...p.uv);const c=p.frame===R.frame[i];
+    const lc=LAPC[(effLap(p)-1)%4];ctx.fillStyle=lc;ctx.globalAlpha=c?1:.85;ctx.beginPath();ctx.arc(x,y,c?6:4,0,7);ctx.fill();if(c||lc==='#000000'){ctx.strokeStyle='#fff';ctx.lineWidth=c?1.5:1;ctx.stroke();}ctx.globalAlpha=1;}
+  if(R.cursor&&H&&Hi){const X=xOf(i,...R.cursor),lw=s.laneW||2.5;const p=toS(...pxOf(i,X,-0.4*lw)),q=toS(...pxOf(i,X,1.4*lw));
+    ctx.strokeStyle='rgba(255,210,63,.5)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();}
+  (S.hip||[]).forEach(q=>{if(q.src!==i)return;const[x,y]=toS(...q.uv),cur=q.frame===R.frame[i];ctx.fillStyle=GREEN;ctx.globalAlpha=cur?1:.8;ctx.beginPath();ctx.arc(x,y,cur?6:4,0,7);ctx.fill();ctx.globalAlpha=1;});
+  if(S.toeCheck&&S.toeCheck.src===i){const[x,y]=toS(...S.toeCheck.uv);ctx.strokeStyle=GREEN;ctx.lineWidth=2.5;ctx.strokeRect(x-6,y-6,12,12);}
+  if(S.entry)ENT.forEach((e,k)=>{const d=S.entry[e.k];if(!d||d.src!==i||!d.uv)return;const[x,y]=toS(...d.uv),cur=d.frame===R.frame[i];
+    ctx.strokeStyle=YELLOW;ctx.lineWidth=2.5;ctx.globalAlpha=cur?1:.85;ctx.beginPath();ctx.moveTo(x-7,y-7);ctx.lineTo(x+7,y+7);ctx.moveTo(x+7,y-7);ctx.lineTo(x-7,y+7);ctx.stroke();
+    ctx.fillStyle=YELLOW;ctx.font='700 12px '+css('--f-ui');ctx.fillText(e.n,x+8,y-8-k*0);ctx.globalAlpha=1;});
+  const evs=S.events.filter(e=>e.src===i&&e.frame===R.frame[i]).map(e=>EVN[e.type]+(e.n?' #'+e.n:''));if(S.toeOff&&S.toeOff.src===i&&S.toeOff.frame===R.frame[i])evs.unshift('足離れ');
+  if(evs.length){ctx.font='700 15px '+css('--f-ui');ctx.fillStyle='#ffd23f';ctx.fillText(evs.join(' / '),12,r.height-16);}
+  if(setupOn())for(const[m,c,w]of[[R.sel,'#fff',2.5],[R.hot,'#fff',1.5]]){const p=m&&!(R.drag&&m===R.hot)&&setupPts(s).find(q=>samePt(q,m));if(!p)continue;const[x,y]=toS(...p.uv);ctx.beginPath();ctx.arc(x,y,15,0,7);ctx.strokeStyle='rgba(0,0,0,.75)';ctx.lineWidth=w+3;ctx.stroke();ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke();}
+  hud();}
+/* 5mライン。破線 = ガイド(目地をまだ置いていない)、実線 = 目地を置いた線。
+   25cmの目盛り(1mごとに長い線と数字)は、カーソルのある高さに出るので、離れたタイルにも当てられる */
+const LINEC='#ff5ad1',GUIDEC='#ff9d2e';
+const BIGC='#35c8ff';
+/* 外枠(水色の台形)。壁の線は画面の端まで延ばす。レーンの角を1つ置くと、同じロープの行き先を細い破線で示す */
+function drawBig(i,s){const G=R.G[i],vw=R.vids[i].videoWidth,vh=R.vids[i].videoHeight,B=s.big;
+  const st=(a,b,c,w,d)=>{const p=toS(...a),q=toS(...b);ctx.setLineDash(d||[]);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();ctx.setLineDash([]);};
+  const ext=(a,b)=>{const d=[b[0]-a[0],b[1]-a[1]],l=Math.hypot(...d)||1,k=(vw+vh)/l;return[[a[0]-d[0]*k,a[1]-d[1]*k],[b[0]+d[0]*k,b[1]+d[1]*k]];};
+  ctx.save();const o=toS(0,0),e=toS(vw,vh);ctx.beginPath();ctx.rect(o[0],o[1],e[0]-o[0],e[1]-o[1]);ctx.clip();
+  for(const[a,b]of[[0,1],[2,3]])if(B[a]&&B[b]){const[p,q]=ext(B[a],B[b]);st(p,q,BIGC,1.2,[10,6]);st(B[a],B[b],BIGC,2.5);}
+  for(const[a,b]of[[0,2],[1,3]])if(B[a]&&B[b])st(B[a],B[b],BIGC,2);
+  if(hasBig(s)&&G&&R.mode==='calib')s.calib.forEach(p=>{if(!p)return;const y=ap(inv3(G),...p)[1];st(ap(G,s.nearX,y),ap(G,s.farX,y),css('--rope'),1.2,[5,5]);});
+  ctx.restore();
+  B.forEach((p,k)=>{if(!p)return;const[x,y]=toS(...p);ctx.strokeStyle=ctx.fillStyle=BIGC;ctx.lineWidth=2;ctx.strokeRect(x-6,y-6,12,12);ctx.beginPath();ctx.moveTo(x-11,y);ctx.lineTo(x+11,y);ctx.moveTo(x,y-11);ctx.lineTo(x,y+11);ctx.stroke();ctx.font='700 13px '+css('--f-ui');ctx.fillText(BN[k],x+9,y-9);});}
+function drawLines(i,s){const vp=R.vp[i],T=R.T[i],G=R.G[i],off=!!R.calWhy[i],vh=R.vids[i].videoHeight,vw=R.vids[i].videoWidth;if(!vp&&!G)return;
+  const vq=vp||[G[1],G[4],G[7]],P=tilePts(s),line=R.mode==='line';
+  const st=(a,b,c,w)=>{const p=toS(...a),q=toS(...b);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();};
+  /* 線を引く縦の範囲: 下は画面の端まで。上は奥のプールサイドを越えるあたりまで */
+  const mid=G?Math.min(...[0,1].map(y=>ap(G,(s.nearX+s.farX)/2,y)[1])):Math.min(...P.map(p=>p.uv[1])),hz=Math.abs(vq[2])>1e-12?vq[1]/vq[2]:-1e9,B=P.filter(p=>p.k==='tileB').map(p=>p.uv[1]);
+  const top=Math.max(0,B.length?Math.min(...B)-vh*.02:hz<mid?hz+(mid-hz)*.55:mid-vh*.3);
+  const uAt=(l,v)=>-(l[1]*v+l[2])/l[0],hv=line&&R.cursor?pickLine(i,R.cursor):null;R.hov=hv&&hv.X!=null?hv:null;
+  ctx.font='700 14px '+css('--f-num');
+  for(const X of[s.nearX,...lineXs(s),s.farX]){const wall=X===s.nearX||X===s.farX,l=wall?(hasBig(s)?bigWall(s,X):G?cross(h3(ap(G,X,0)),h3(ap(G,X,1))):null):off?vpLine(i,X):tileLine(i,X);if(!l||Math.abs(l[0])<1e-12)continue;const set=!wall&&!off&&(s.tile[X]||s.tileB[X]);
+    ctx.setLineDash(set?[]:[9,7]);const a=[uAt(l,top),top],b=[uAt(l,vh),vh];if(!(wall&&hasBig(s)))st(a,b,wall?'rgba(255,255,255,.5)':set?LINEC:GUIDEC,R.hov&&R.hov.X===X?3:wall?1:1.8);ctx.setLineDash([]);
+    ctx.fillStyle=wall?(hasBig(s)?BIGC:'#fff'):set?LINEC:GUIDEC;const p=toS(...a);ctx.fillText(X+(wall&&V().s<.8?'':'m'),p[0]-6,p[1]-5);
+    const H0=wrap.clientHeight-8,q=toS(...b),y=Math.min(q[1]-6,H0);if(q[1]>p[1]+40)ctx.fillText(X+'m'+(wall?'壁':set?'':' 目安'),p[0]+(q[0]-p[0])*(y-p[1])/(q[1]-p[1])+6,y);}
+  if(T&&G&&line)for(const k of['tile','tileB']){const own=P.filter(p=>p.k===k);let at=null;
+    if(R.cursor){const Y=ap(inv3(G),...R.cursor)[1],n=(R.cursor[1]>ap(G,ap(inv3(G),...R.cursor)[0],.5)[1])?'tile':'tileB';if(!inPool(s,Y)&&n===k)at=R.cursor;}
+    at=at||(own[0]&&own[0].uv);if(!at)continue;
+    const row=cross(h3(at),[G[0],G[3],G[6]]),Xs=tileXs(s),D=Xs.map(X=>{const a=meet(tileLine(i,X),row),b=meet(vpLine(i,X),row);return[a[0]-b[0],a[1]-b[1]];});
+    ctx.font='700 12px '+css('--f-num');
+    for(let q=Math.round(Math.min(s.nearX,s.farX)*4);q<=Math.max(s.nearX,s.farX)*4;q++){const X=q/4;let j=0;while(j<Xs.length-2&&X>Xs[j+1])j++;const t=Math.min(1,Math.max(0,(X-Xs[j])/(Xs[j+1]-Xs[j]))),b=meet(vpLine(i,X),row),p=[0,1].map(d=>b[d]+D[j][d]*(1-t)+D[j+1][d]*t);if(!p.every(isFinite))continue;
+      const v=[vq[0]-p[0]*vq[2],vq[1]-p[1]*vq[2]],f=(v[1]>0?-1:1)/Math.hypot(...v),m=q%4===0,d=(m?9:5)/V().s,a=[p[0]-v[0]*f*d,p[1]-v[1]*f*d],c=[p[0]+v[0]*f*d,p[1]+v[1]*f*d];
+      st(a,c,m?'#fff23a':'rgba(255,242,58,.8)',m?2.5:1.5);if(m){const o=toS(...a),e=toS(...c),y=Math.max(o[1],e[1]);ctx.fillStyle='#fff23a';ctx.fillText(X,(o[1]>e[1]?o[0]:e[0])-5,y+13);}}}
+  for(const p of P){const[x,y]=toS(...p.uv),on=R.hov&&R.hov.X===p.X&&R.hov.k===p.k;ctx.strokeStyle=off?'#c9ced2':LINEC;ctx.lineWidth=on?3:2;ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.moveTo(x-3,y);ctx.lineTo(x+3,y);ctx.moveTo(x,y-3);ctx.lineTo(x,y+3);ctx.stroke();}}
+function hud(){const i=R.cur,h=$('hud');h.hidden=!R.ready[i];const b=$('modeBadge');b.hidden=!R.ready[i];if(!R.ready[i])return;
+  const f=R.frame[i],s=src();h.textContent=`${s.name}  F ${f}  ${fmt(vt(i,f),3)}s`+(s.offset!=null?`  race ${fmt(rtm(i,f),2)}s`:'')+`  ×${V().s.toFixed(2)}`;
+  b.className='modebadge'+(R.mode==null?' none':R.mode==='head'?' head':R.mode==='entry'?' entry':R.mode==='hip'?' hip':R.mode==='block'?' block':'');b.textContent=R.mode==null?'モード未選択':R.mode==='block'?'検算: 台先端':R.mode==='hip'?`腰トレース (${S.hip.length}点)`:R.mode==='head'?`頭頂トレース: Lap${curLap()}`:R.mode==='entry'?`着水点: ${ENT.find(e=>e.k===R.entryK).n}`:R.mode==='cal'?'校正モード: 点をドラッグで調整':R.mode==='big'?`外枠: ${BN[R.bigK]}`:R.mode==='line'?'5mライン: '+(R.hov?`${R.hov.X}m ${SIDE[R.hov.k]}の目地`:'ガイドの近くの目地をクリック'):`校正: 点${cname(s,R.active)}`;}
+
+/* ---------- video handling ---------- */
+function ensureVid(i){if(R.vids[i])return R.vids[i];const v=document.createElement('video');v.muted=!R.sound;v.playsInline=true;v.preload='auto';
+  v.addEventListener('seeked',()=>{if(i===R.cur)draw();});
+  /* 最後まで再生したときなど、ボタン以外の理由で止まったときも表示をそろえる */
+  v.addEventListener('pause',()=>{if(R.playing&&i===R.cur&&v.paused){R.playing=false;$('bPlay').textContent='再生';seek(Math.floor(v.currentTime*S.sources[i].fps));}});
+  const onReady=()=>{if(R.ready[i]||!v.videoWidth)return;clearTimeout(v._to);R.ready[i]=true;S.sources[i].vw=v.videoWidth;S.sources[i].vh=v.videoHeight;save();setTotal(i);R.frame[i]=R.frame[i]||0;
+    if(i===R.cur){$('scrub').max=R.total[i]-1;R.view[i]=null;fit();seek(R.frame[i]);toast(`${S.sources[i].name}: 読み込みました(${v.videoWidth}×${v.videoHeight})${R.note[i]||''}`);}tabs();};
+  for(const ev of['loadedmetadata','loadeddata','canplay'])v.addEventListener(ev,onReady);v._onReady=onReady;
+  v.addEventListener('error',()=>{R.ready[i]=false;if(i===R.cur){$('drop').hidden=false;$('dropTitle').textContent='動画を読み込めませんでした';$('dropMsg').textContent='この動画はブラウザで再生できませんでした。HEVC(H.265)の場合は H.264 に変換すると読み込めます。';}});
+  $('vids').appendChild(v);R.vids[i]=v;return v;}
+/* 無劣化で切り出した MP4 には、元の動画での開始時刻(例: 80.13秒)が「空白」として残ることがある。そのままだと Chrome が長さを短く答え、
+   停止・コマ送り・スライダーがすべて最初の絵に戻ってしまう。目次(moov)の写しだけを書き換えて 0 秒始まりにする。元のファイルは変更しない */
+async function readMp4(f){const u4=(d,p)=>d.getUint32(p),ty=(d,p)=>String.fromCharCode(d.getUint8(p),d.getUint8(p+1),d.getUint8(p+2),d.getUint8(p+3)),big=(d,p)=>u4(d,p)*4294967296+u4(d,p+4);
+  let a=0,at=-1,n=0;for(let k=0;k<200&&a+8<=f.size;k++){const h=new DataView(await f.slice(a,a+16).arrayBuffer());let z=u4(h,0);const t=ty(h,4);if(z===1)z=big(h,8);else if(z===0)z=f.size-a;if(z<8)break;if(t==='moov'){at=a;n=z;break;}a+=z;}
+  if(at<0||n>2e8)return{f,t0:0,fps:0};
+  const buf=await f.slice(at,at+n).arrayBuffer(),d=new DataView(buf),kids=(p,e)=>{const o=[];while(p+8<=e){let z=u4(d,p),h=8;if(z===1){z=big(d,p+8);h=16;}else if(z===0)z=e-p;if(z<h||p+z>e)break;o.push({t:ty(d,p+4),b:p+h,e:p+z});p+=z;}return o;},one=(q,t)=>q&&kids(q.b,q.e).find(c=>c.t===t);
+  const top=kids(0,buf.byteLength)[0],mv=one(top,'mvhd');if(!mv)return{f,t0:0,fps:0};const mts=u4(d,mv.b+(d.getUint8(mv.b)?20:12));
+  const tr=kids(top.b,top.e).filter(c=>c.t==='trak').map(t=>{const md=one(t,'mdia'),hd=one(md,'hdlr'),mh=one(md,'mdhd'),el=one(one(t,'edts'),'elst'),o={kind:hd?ty(d,hd.b+8):'',ts:mh?u4(d,mh.b+(d.getUint8(mh.b)?20:12)):0,gap:0,md};
+    if(el&&u4(d,el.b+4)>1){const v=d.getUint8(el.b),p=el.b+8,mt=v?d.getInt32(p+8):d.getInt32(p+4);if(mt===-1){o.v=v;o.p=p;o.gap=v?big(d,p):u4(d,p);}}return o;});
+  const vi=tr.find(t=>t.kind==='vide');let fps=0;if(vi){const st=one(one(one(vi.md,'minf'),'stbl'),'stts');if(st&&u4(d,st.b+4)===1&&u4(d,st.b+12))fps=vi.ts/u4(d,st.b+12);}
+  const av=tr.filter(t=>t.kind==='vide'||t.kind==='soun'),g=vi?Math.min(...av.map(t=>t.gap)):0;if(!(g/mts>.05))return{f,t0:0,fps};
+  /* 映像と音声の時刻の差は残す */
+  for(const t of av){const w=t.gap-g;if(t.v){d.setUint32(t.p,Math.floor(w/4294967296));d.setUint32(t.p+4,w>>>0);}else d.setUint32(t.p,w);}
+  return{f:new File([f.slice(0,at),buf,f.slice(at+n)],f.name,{type:f.type||'video/mp4'}),t0:g/mts,fps};}
+const setTotal=i=>{R.total[i]=Math.max(1,Math.floor(R.vids[i].duration*S.sources[i].fps));if(i===R.cur)$('scrub').max=R.total[i]-1;};
+const hasData=i=>S.sources[i].offset!=null||(S.toeOff&&S.toeOff.src===i)||S.points.some(p=>p.src===i)||(i===0&&(S.events.length||S.hip.length||Object.keys(S.entry||{}).length||Object.keys(S.passes||{}).length));
+let loadNo=0;
+async function loadFile(f){if(!f)return;const i=R.cur,no=++loadNo;stopPlay();let m={f,t0:0,fps:0};try{m=await readMp4(f);}catch(e){console.warn(e);}
+  if(no!==loadNo)return;const s=S.sources[i],nf=m.fps>5&&m.fps<1000?+m.fps.toFixed(2):0;R.note[i]='';
+  if(m.t0)R.note[i]+=`。切り出しで残っていた開始時刻 ${m.t0.toFixed(2)} 秒を 0 秒に直して読み込みました`;
+  if(nf&&Math.abs(nf-s.fps)>.02){if(!hasData(i)){s.fps=nf;if(i===R.cur)$('fps').value=nf;R.note[i]+=`。fps を動画に合わせて ${nf} にしました`;}else R.note[i]+=`。動画は ${nf} fps ですが、設定は ${s.fps} です。確かめてください`;}
+  openVid(i,m.f);}
+function openVid(i,f){if(S.sample)clearSample();const v=ensureVid(i);R.ready[i]=false;R.files[i]=f;R.audio[i]=null;waveUI();
+  $('dropTitle').textContent='読み込み中…';$('dropMsg').textContent=f.name;draw();
+  if(v.src&&v.src.startsWith('blob:'))URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(f);v.load();
+  let n=0;const poll=()=>{if(R.ready[i])return;if(v.readyState>=1&&v.videoWidth){v._onReady();return;}
+    if(++n<40)v._to=setTimeout(poll,250);else if(i===R.cur){$('dropTitle').textContent='動画を読み込めませんでした';$('dropMsg').textContent='このブラウザで再生できない形式の可能性があります。Chrome で開くか、H.264 の MP4 に変換してください。';}};poll();}
+let lastHandle=null;const PICK_ID='race-analyzer';
+async function pickFile(types){if(!window.showOpenFilePicker)return undefined;
+  try{const o={id:PICK_ID,types,multiple:false};if(lastHandle)o.startIn=lastHandle;const[h]=await window.showOpenFilePicker(o);lastHandle=h;return await h.getFile();}
+  catch(e){if(e.name==='AbortError')return null;return undefined;}}
+$('loadBtn').onclick=async()=>{const f=await pickFile([{description:'動画',accept:{'video/*':['.mp4','.mov','.m4v','.webm']}}]);if(f===undefined)$('file').click();else if(f)loadFile(f);};
+$('file').onchange=e=>{loadFile(e.target.files[0]);e.target.value='';};
+wrap.addEventListener('dragover',e=>e.preventDefault());
+wrap.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&(f.type.startsWith('video')||/\.(mp4|mov|m4v|webm)$/i.test(f.name)))loadFile(f);});
+function seek(f){const i=R.cur;if(!R.ready[i])return;stopSound();f=Math.max(0,Math.min(R.total[i]-1,Math.round(f)));R.frame[i]=f;R.vids[i].currentTime=(f+0.5)/src().fps;clock();}
+function clock(){const i=R.cur,f=R.frame[i]||0,s=src();$('cFrame').textContent=f;$('cVid').textContent=fmt(vt(i,f),3);
+  $('cRace').textContent=s.offset!=null?fmt(rtm(i,f),2)+' s':'未設定';$('scrub').value=f;lapUI();drawWave();}
+function loop(){if(!R.playing)return;const i=R.cur;R.frame[i]=Math.floor(R.vids[i].currentTime*src().fps);clock();draw();requestAnimationFrame(loop);}
+function togglePlay(){const i=R.cur;if(!R.ready[i])return;const v=R.vids[i];stopSound();
+  if(R.playing){v.pause();R.playing=false;$('bPlay').textContent='再生';seek(Math.floor(v.currentTime*src().fps));}
+  else{v.play();R.playing=true;$('bPlay').textContent='停止';loop();}}
+function stopPlay(){stopSound();if(R.playing){R.vids[R.cur].pause();R.playing=false;$('bPlay').textContent='再生';}}
+
+/* ---------- sources tabs ---------- */
+function tabs(){const box=$('srcTabs');box.innerHTML='';
+  S.sources.forEach((s,i)=>{const b=document.createElement('button');b.className=i===R.cur?'on':'';
+    b.innerHTML=`<span class="dot" style="background:${srcColor(i)}"></span>${s.name}<span class="lbl" style="color:inherit;opacity:.75">${R.ready[i]?'':'(動画なし)'}</span>`;
+    b.onclick=()=>selectSrc(i);box.appendChild(b);});
+  if(S.sources.length<3){const a=document.createElement('button');a.textContent='+ カメラを追加';a.onclick=()=>{{const n=newSrc(S.sources.length);if(L()===50)n.calibType='rope';S.sources.push(n);}
+    if(L()===50&&S.sources.length===2){S.sources[1].nearX=25;S.sources[1].farX=50;}save();selectSrc(S.sources.length-1);setPrep(true);setMode('calib');};box.appendChild(a);}
+  if(S.sources.length>1){const d=document.createElement('button');d.textContent='このカメラを削除';d.onclick=()=>{if(!d.dataset.c){d.dataset.c=1;d.textContent='もう一度押すと削除';return;}
+    const i=R.cur;S.sources.splice(i,1);if(S.toeOff){if(S.toeOff.src===i)S.toeOff=null;else if(S.toeOff.src>i)S.toeOff.src--;}S.points=S.points.filter(p=>p.src!==i).map(p=>({...p,src:p.src>i?p.src-1:p.src}));S.events=S.events.filter(e=>e.src!==i).map(e=>({...e,src:e.src>i?e.src-1:e.src}));for(const d in S.passes){const p=S.passes[d];if(p.src===i)delete S.passes[d];else if(p.src>i)p.src--;}
+    if(R.vids[i])R.vids[i].remove();for(const k of['vids','ready','frame','total','view','H','Hi','HPi','calWhy','calWall','T','vp','files','audio'])R[k].splice(i,1);
+    S.sources.forEach((s,k)=>s.name='カメラ'+(k+1));save();selectSrc(0);};box.appendChild(d);}}
+function selectSrc(i){stopPlay();R.cur=i;setTimeout(waveUI,0);R.active=Math.max(0,cal(src()).findIndex(p=>!p));if(R.active<0)R.active=0;
+  $('dropTitle').textContent=`上の「動画読み込み」で${src().name}の動画を選んでください`;$('dropMsg').textContent='動画はこのブラウザの中だけで読み込まれ、どこにも送信されません。';
+  if(R.ready[i])setTotal(i);$('scrub').max=Math.max(0,(R.total[i]||1)-1);if(!modeOK(R.mode))R.mode=null;modeUI();entryUI();hipUI();camUI();tabs();clock();if(R.ready[i]&&!R.view[i])fit();else draw();refresh();}
+
+/* ---------- pointer ---------- */
+let down=null;
+/* 準備の点(外枠・レーンの4隅・目地)は、どの手順の途中でもつかんで動かせる。重なっているときは、今の手順の点を優先する */
+const setupOn=()=>isCal(R.mode)&&R.ready[R.cur]&&!src().calibLocked;
+function setupPts(s){const o=cal(s).map((uv,n)=>({t:'calib',n,uv}));if(isTile(s)){s.big.forEach((uv,n)=>o.push({t:'big',n,uv}));tilePts(s).forEach(p=>o.push({t:'line',X:p.X,k:p.k,uv:p.uv}));}return o.filter(p=>p.uv);}
+function grabHit(x,y){if(!setupOn())return null;let best=null,bd=1e9;for(const p of setupPts(src())){const[a,b]=toS(...p.uv),d=Math.hypot(a-x,b-y);if(d>14)continue;const q=d+(p.t===R.mode?0:100);if(q<bd){bd=q;best=p;}}return best;}
+const ptName=(s,p)=>p.t==='big'?BN[p.n]:p.t==='calib'?'点'+cname(s,p.n):`${p.X}m ${SIDE[p.k]}の目地`;
+const samePt=(a,b)=>a&&b&&a.t===b.t&&a.n===b.n&&a.X===b.X&&a.k===b.k;
+const snapPts=s=>JSON.stringify([s.big,s.calib,s.pcal,s.tile,s.tileB,s.tileVp,s.tileName]);
+function backPts(s,j){[s.big,s.calib,s.pcal,s.tile,s.tileB,s.tileVp,s.tileName]=JSON.parse(j);}
+function movePt(s,g,uv,c0){if(g.t==='line'){editTile(s);s[g.k][g.X]=uv;return;}
+  if(g.t==='calib'){cal(s)[g.n]=hasBig(s)?foot(bigWall(s,g.n<2?s.nearX:s.farX),uv):uv;return;}
+  s.big[g.n]=uv;s.tileName='';s.tileVp=null;
+  /* 外枠を動かしたら、レーンの4隅も新しい壁の線の上へ */
+  if(hasBig(s))s.calib=c0.map((p,n)=>p&&foot(bigWall(s,n<2?s.nearX:s.farX),p));}
+function delPt(s,g){if(g.t==='big'){s.big[g.n]=null;R.bigK=g.n;s.tileName='';}else if(g.t==='calib'){cal(s)[g.n]=null;R.active=g.n;}else{editTile(s);delete s[g.k][g.X];}
+  R.sel=R.hot=null;R.pick=false;lineDone(R.cur);toast(`${ptName(s,g)}を削除しました`);}
+function dragTo(e){const s=src(),i=R.cur,k=(e.shiftKey?.2:1)/R.view[i].s;down.uv=[down.uv[0]+(e.offsetX-down.lx)*k,down.uv[1]+(e.offsetY-down.ly)*k];down.lx=e.offsetX;down.ly=e.offsetY;
+  if(down.raf)return;const d=down;d.raf=requestAnimationFrame(()=>{d.raf=0;if(down!==d)return;movePt(s,d.g,d.uv,d.c0);recalcH(i);draw();});}
+function dragEnd(ok){const d=down,s=src();down=null;R.drag=false;if(d.raf)cancelAnimationFrame(d.raf);cv.style.cursor='';
+  if(ok)movePt(s,d.g,d.uv,d.c0);else backPts(s,d.back);
+  R.sel=d.g;R.pick=false;lineDone(R.cur);toast(ok?`${ptName(s,d.g)}を動かしました`:'元の位置に戻しました');}
+cv.addEventListener('pointerdown',e=>{if(e.button)return;const w=V(),g=R.pick?null:grabHit(e.offsetX,e.offsetY);down={x:e.offsetX,y:e.offsetY,ox:w.ox,oy:w.oy,moved:false,g};
+  if(g){const s=src();Object.assign(down,{uv:[...g.uv],lx:e.offsetX,ly:e.offsetY,c0:s.calib.map(p=>p&&[...p]),back:snapPts(s)});}cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointercancel',()=>{if(down&&down.g&&down.moved)dragEnd(false);down=null;});
+cv.addEventListener('pointermove',e=>{R.cursor=R.ready[R.cur]?toV(e.offsetX,e.offsetY):null;
+  if(down){const dx=e.offsetX-down.x,dy=e.offsetY-down.y;if(Math.hypot(dx,dy)>(down.g?2:4)){if(down.g&&!down.moved){R.drag=true;R.sel=down.g;cv.style.cursor='none';}down.moved=true;}if(down.g){if(down.moved){dragTo(e);return;}}else if(down.moved&&R.view[R.cur]){R.view[R.cur].ox=down.ox+dx;R.view[R.cur].oy=down.oy+dy;}}
+  if(!down){R.hot=R.pick?null:grabHit(e.offsetX,e.offsetY);cv.style.cursor=R.hot?'grab':'';}
+  const H=R.H[R.cur];$('cX').textContent=H&&R.cursor?fmt(xOf(R.cur,...R.cursor),2)+' m':'—';draw();});
+cv.addEventListener('pointerleave',()=>{if(R.drag)return;R.cursor=null;R.hot=null;$('cX').textContent='—';draw();});
+cv.addEventListener('pointerup',e=>{if(down&&down.g&&down.moved){dragEnd(true);return;}if(down&&!down.moved){try{click(e.offsetX,e.offsetY);}catch(err){toast('エラー: '+err.message,true);console.error(err);}}down=null;});
+cv.addEventListener('wheel',e=>{const w=R.view[R.cur];if(!R.ready[R.cur]||!w)return;e.preventDefault();if(R.drag)return;const k=e.deltaY<0?1.2:1/1.2;
+  const[u,v]=toV(e.offsetX,e.offsetY);w.s*=k;w.ox=e.offsetX-u*w.s;w.oy=e.offsetY-v*w.s;draw();},{passive:false});
+function hitIdx(list,x,y,ok){let best=-1,bd=9;list.forEach((q,k)=>{if(!q||!ok(q))return;const[a,b]=toS(...q.uv);const d=Math.hypot(a-x,b-y);if(d<bd){bd=d;best=k;}});return best;}
+function click(x,y){const i=R.cur;if(!R.ready[i]){toast('動画が読み込まれていません',true);return;}if(R.mode==null){toast('モードが未選択なので、点は入れていません');return;}const uv=toV(x,y),s=src();
+  {let k;
+   const g=R.pick?null:grabHit(x,y);if(g&&(g.t===R.mode||R.mode==='cal')){R.sel=g;draw();toast(`${ptName(s,g)}を選びました。ドラッグで動かせます。Delete キーで消えます`);return;}
+   if(R.mode==='cal'){R.sel=null;draw();toast(isTile(s)?'置く点の種類を「外枠を置く」「レーン4隅を置く」「目地を置く」から選んでください':'点を置くときは「点を置く」を押してください');return;}
+   /* 4点とも置いた後のクリックでは、何も動かさない */
+   if((R.mode==='big'||R.mode==='calib')&&!s.calibLocked&&!R.pick){const a=R.mode==='big'?s.big:cal(s),n=a.findIndex(p=>!p);if(n<0){toast('点はすべて置いてあります。動かすときは、点をドラッグしてください');return;}if(R.mode==='big'){if(a[R.bigK])R.bigK=n;}else if(a[R.active])R.active=n;}
+   R.sel=null;
+   if(R.mode==='block'&&S.toeCheck&&hitIdx([S.toeCheck],x,y,q=>q.src===i)>=0){S.toeCheck=null;save();refresh();draw();toast('台先端の点を削除しました');return;}
+   if(R.mode==='hip'&&(k=hitIdx(S.hip,x,y,q=>q.src===i))>=0){S.hip.splice(k,1);save();refresh();hipUI();draw();hud();toast('腰の点を削除しました');return;}
+   if(R.mode==='entry'){const ks=ENT.map(e=>e.k);k=hitIdx(ks.map(e=>S.entry[e]&&S.entry[e].uv?S.entry[e]:null),x,y,q=>q.src===i);if(k>=0){const e=ENT[k];delete S.entry[e.k];R.entryK=e.k;entryUI();save();refresh();draw();hud();toast(`${e.n}の着水点を削除しました`);return;}}
+   if(R.mode==='head'&&(k=hitIdx(S.points,x,y,q=>q.src===i&&q.uv))>=0){S.points.splice(k,1);save();refresh();draw();toast('頭頂の点を削除しました');return;}}
+  if(R.mode==='calib'&&s.calibLocked){toast('校正はロック中です',true);return;}
+  if(R.mode==='line'){const q=pickLine(i,uv);if(q.X==null){toast(q.why,true);return;}const mv=!!s[q.k][q.X];editTile(s);s[q.k][q.X]=uv;const was=!!R.H[i];lineDone(i);
+    toast(`${q.X}m ${SIDE[q.k]}の目地を${mv?'置き直しました':'置きました'}`+(R.H[i]&&!was?'。25cmの目盛りが出ました':''));return;}
+  if(R.mode==='big'){const k=R.bigK;s.big[k]=uv;s.tileName='';R.pick=false;if(hasBig(s))s.calib=s.calib.map((p,n)=>p&&foot(bigWall(s,n<2?s.nearX:s.farX),p));const nx=s.big.findIndex(p=>!p);if(nx>=0)R.bigK=nx;recalcH(i);
+    if(nx<0&&!R.calWhy[i]&&s.calib.every(Boolean)===false){R.active=s.calib.findIndex(p=>!p);R.mode='calib';modeUI();}
+    toast(nx>=0?`${BN[k]}を置きました。次は${BN[nx]}です`:R.calWhy[i]?'外枠の順番が違います':'外枠ができました。次は、水色の壁の線の上でレーンの4隅 A〜D を置いてください',nx<0&&!!R.calWhy[i]);camUI();save();refresh();draw();return;}
+  if(R.mode==='calib'){const was=cname(s,R.active);let p1=uv;
+    /* 外枠があるときは、レーンの角を壁の線の上に吸い付ける */
+    if(hasBig(s)&&R.G[i]){const d=X=>{const f=foot(bigWall(s,X),uv);return[Math.hypot(f[0]-uv[0],f[1]-uv[1]),f];},me=R.active<2?s.nearX:s.farX,ot=R.active<2?s.farX:s.nearX;let a=d(me);const b=d(ot);
+      if(b[0]<a[0]){if(s.calib.some((p,k)=>p&&k!==R.active)){toast(`${me}m の壁の線の上に置いてください(ここは ${ot}m の壁です)`,true);return;}
+        flipAll(s);recalcH(i);a=d(me);setTimeout(()=>toast(`スタート側が外枠と逆だったので、外枠と5mラインの 0m と ${Math.max(s.nearX,s.farX)}m を入れ替えました`,true),0);}
+      if(a[0]>60*(s.vw||3840)/3840){toast(`${me}m の壁の線(水色)から離れています。線の上のロープの位置をクリックしてください`,true);return;}p1=a[1];}
+    cal(s)[R.active]=p1;R.pick=false;const nx=cal(s).findIndex(p=>!p);if(nx>=0)R.active=nx;recalcH(i);if(nx<0&&isTile(s)&&R.G[i]&&!R.calWhy[i]){R.mode='line';modeUI();}
+    toast(`点${was}を置きました`+(R.mode==='line'&&!R.H[i]?'。5mのガイドラインが出ました。線の近くの目地をクリックしてください':R.H[i]&&tileXs(s).length&&isTile(s)?'。前に置いた5mラインを使っています。目地と重なっているか確かめてください':R.H[i]?'(校正完了。「ロック」を押すと他のモードを選べます)':''));camUI();save();refresh();draw();return;}
+  const H=R.H[i];if(!H){toast(`${s.name}の校正が終わっていません(${cal(s).filter(Boolean).length}/${cal(s).length}点)`,true);return;}
+  const X=xOf(i,...uv);if(!isFinite(X)){toast('この位置は距離に変換できません。校正の点を確認してください',true);return;}
+  if(R.mode==='entry'){const k=R.entryK,f=R.frame[i];S.entry[k]={src:i,frame:f,uv,x:X};const nm=ENT.find(e=>e.k===k).n;
+    toast(`${nm}の着水点  ${X.toFixed(2)} m`+(s.offset!=null?`  ${fmt(rtm(i,f),2)} s`:'(時刻合わせ未設定)'));
+    const nx=ENT.find(e=>!S.entry[e.k]);if(nx)R.entryK=nx.k;entryUI();save();refresh();draw();return;}
+  if(R.mode==='hip'||R.mode==='block'){const f=R.frame[i],cm=camModel(i);if(!cm){toast(camWhy,true);return;}
+    if(R.mode==='block'){S.toeCheck={src:i,frame:f,uv};const q=cm.proj(...uv,laneYof(i));toast(`検算: 台先端 X=${q.X.toFixed(2)} m  高さ ${q.Z.toFixed(2)} m`);save();refresh();draw();return;}
+    if(s.offset==null)toast('時刻合わせ未設定でも記録しますが、時刻は動画時刻になります');
+    const k=S.hip.findIndex(q=>q.src===i&&q.frame===f);const pt={src:i,frame:f,uv};if(k>=0)S.hip[k]=pt;else S.hip.push(pt);S.hip.sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame));
+    const q=cm.proj(...uv,laneYof(i));toast(`腰 ${S.hip.length}点目  X=${q.X.toFixed(2)} m  高さ ${q.Z.toFixed(2)} m`);save();refresh();hipUI();draw();hud();return;}
+  const lap=curLap(),f=R.frame[i];const p={src:i,frame:f,uv,x:X,lap};
+  const k=S.points.findIndex(q=>q.src===i&&q.frame===f);if(k>=0)S.points[k]=p;else S.points.push(p);
+  S.points.sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame));save();refresh();
+  toast(`記録 Lap${lap}  d = ${dist(p).toFixed(2)} m`+(s.offset==null?'(時刻合わせ未設定)':''));
+  draw();}
+
+/* ---------- events ---------- */
+const sortEv=()=>S.events.sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame));
+function addEvent(type){const i=R.cur;if(!R.ready[i]){toast('動画が読み込まれていません',true);return;}const f=R.frame[i];
+  const k=S.events.findIndex(e=>e.src===i&&e.frame===f&&e.type===type);
+  if(k>=0){const e=S.events[k];S.events.splice(k,1);toast(`${EVN[type]}${e.n?' #'+e.n:''} を取り消しました`);save();refresh();draw();return;}
+  if(type==='entry'){stopPlay();openNum(i,f);return;}
+  // 近くで押し直した浮き上がりは、前の記録と置き換える(二重に残さない)
+  const near=type==='breakout'?S.events.filter(e=>e.type===type&&e.src===i&&Math.abs(e.frame-f)<=2*src().fps):[];
+  if(near.length)S.events=S.events.filter(e=>!near.includes(e));
+  S.events.push({src:i,frame:f,type,lap:curLap()});sortEv();
+  const n=S.events.filter(e=>e.type===type).length;toast(`${EVN[type]}  Lap${curLap()}  ${src().offset!=null?fmt(rtm(i,f),2)+' s':''}  (${n}件目)`+(near.length?`。前の記録(F ${near.map(e=>e.frame).join('、')})を置き換えました`:'')+(type==='breakout'?'。続けて頭頂もクリックすると、浮き上がりの位置になります':''));
+  save();refresh();draw();}
+let pendingNum=null;
+function openNum(i,f){const lap=curLap(),t=rtm(i,f);
+  const prev=S.events.filter(e=>e.type==='entry'&&effLap(e)===lap&&e.n!=null&&rtm(e.src,e.frame)<t).sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame)).pop();
+  pendingNum={i,f,lap};$('numLap').textContent=lap;const inp=$('numIn');inp.value=prev?prev.n+1:1;$('numbox').hidden=false;inp.focus();inp.select();}
+function closeNum(){pendingNum=null;$('numbox').hidden=true;$('numIn').blur();}
+$('numIn').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();const n=Math.round(+$('numIn').value);if(!(n>=1)){toast('1以上の番号を入れてください',true);return;}
+    const p=pendingNum;closeNum();if(!p)return;let moved=false;
+    if(lapAt(rtm(p.i,p.f))==null&&p.lap<nLaps()){const mx=Math.max(0,...S.events.filter(x=>x.type==='entry'&&effLap(x)===p.lap&&rtm(x.src,x.frame)<rtm(p.i,p.f)).map(x=>x.n||0));
+      if(n<=mx){p.lap++;R.lapManual=p.lap;moved=true;lapUI();}}
+    const dup=S.events.findIndex(x=>x.type==='entry'&&effLap(x)===p.lap&&x.n===n);if(dup>=0)S.events.splice(dup,1);
+    S.events.push({src:p.i,frame:p.f,type:'entry',lap:p.lap,n});sortEv();
+    toast(`エントリー #${n}  Lap${p.lap}  ${S.sources[p.i].offset!=null?fmt(rtm(p.i,p.f),2)+' s':''}`+(dup>=0?'(同じ番号を上書き)':'')+(moved?'(番号が戻ったので次のLapとして記録)':''));save();refresh();draw();}
+  else if(e.key==='Escape'){e.preventDefault();closeNum();toast('取り消しました');}});
+$('numIn').addEventListener('blur',()=>setTimeout(()=>{if(pendingNum&&document.activeElement!==$('numIn'))closeNum();},150));
+function evButtons(){const box=$('evBtns');box.innerHTML='';EVB.forEach(e=>{const b=document.createElement('button');b.className='evbtn';b.innerHTML=`${e.n}<kbd>${e.k}</kbd>`;b.onclick=()=>addEvent(e.t);box.appendChild(b);});}
+
+/* ---------- mode / lap UI ---------- */
+const PINK='#ff5ad2',LAPC=['#39ff6a','#e05a00','#ff2a2a','#000000'],GREEN='#39ff6a',YELLOW='#fff23a';
+/* ---------- 3D: camera from water-plane homography ---------- */
+const laneYof=i=>{const s=S.sources[i];return s.laneY!=null?s.laneY:(s.laneW||2.5)/2;};
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],nrm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l);},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+let camWhy='';
+function camModel(i){const s=S.sources[i],h=R.Hi[i],v=R.vids[i];
+  if(v&&v.videoWidth){s.vw=v.videoWidth;s.vh=v.videoHeight;}
+  if(!h){camWhy=`${s.name}の校正が終わっていません(${cal(s).filter(Boolean).length}/${cal(s).length}点)`;return null;}
+  if(!s.vw){camWhy=`${s.name}の動画を読み込んでください(画面サイズが必要です)`;return null;}
+  camWhy='校正の点からカメラの向きを計算できませんでした。A・C が同じロープ、B・D がもう一方のロープになっているか、基準の値とレーン幅が正しいかを確認してください';
+  const cx=s.vw/2,cy=s.vh/2;
+  const M=[[h[0]-cx*h[6],h[1]-cx*h[7],h[2]-cx],[h[3]-cy*h[6],h[4]-cy*h[7],h[5]-cy],[h[6],h[7],1]];
+  const a1=M[0][0]*M[0][1]+M[1][0]*M[1][1],b1=M[2][0]*M[2][1],a2=M[0][0]**2+M[1][0]**2-M[0][1]**2-M[1][1]**2,b2=M[2][0]**2-M[2][1]**2;
+  const w=-(a1*b1+a2*b2)/(a1*a1+a2*a2);if(!(w>0))return null;const f=1/Math.sqrt(w);
+  const col=j=>[M[0][j]/f,M[1][j]/f,M[2][j]];const c1=col(0),c2=col(1),c3=col(2);
+  let lam=2/(Math.hypot(...c1)+Math.hypot(...c2));if(c3[2]*lam<0)lam=-lam;
+  const r1=nrm(c1.map(x=>x*lam));let r2=c2.map(x=>x*lam);const d12=dot(r1,r2);r2=nrm(r2.map((x,k)=>x-d12*r1[k]));const r3=cross(r1,r2),t=c3.map(x=>x*lam);
+  const C=[-dot(r1,t),-dot(r2,t),-dot(r3,t)],up=C[2]<0?-1:1;
+  const proj=(u,v,Yp)=>{const dc=[(u-cx)/f,(v-cy)/f,1],dw=[dot(r1,dc),dot(r2,dc),dot(r3,dc)];const sc=(Yp-C[1])/dw[1];const X=C[0]+sc*dw[0];return{X:R.T[i]?R.T[i].f(X):X,Z:(C[2]+sc*dw[2])*up};};
+  return{f,C:[C[0],C[1],C[2]*up],proj};}
+function hipUI(){const box=$('hipBtns');box.hidden=R.mode!=='hip';box.innerHTML='';
+  const n=document.createElement('span');n.className='lbl';n.textContent=`${S.hip.length}点`;box.appendChild(n);
+  const c=document.createElement('button');c.textContent='腰の点を削除';box.appendChild(c);
+  c.onclick=()=>{if(!c.dataset.c){c.dataset.c=1;c.textContent='もう一度押すと削除';return;}S.hip=[];hipUI();save();refresh();draw();hud();};}
+/* 入水姿勢 (DA と同じ定義: 角度は水平から下向き正、迎角 = 重心ベクトル角 − 姿勢角) */
+function attCore(p,t0,t,xp){const tau=t-t0;if(tau<0)return null;const xh=p.ax+p.vx*t,zh=p.z0+p.vz0*tau-9.81/2*tau*tau,vz=p.vz0-9.81*tau;if(zh<=0)return null;
+  const vec=Math.atan2(-vz,p.vx)*180/Math.PI,att=Math.atan2(zh,xp-xh)*180/Math.PI;return{vec,att,aoa:vec-att,xh,zh};}
+function attitudeAt(t,xp){const ph=hipAnalysis().ph;if(!ph||t==null||xp==null)return{why:'腰トレース(3点以上)と着水点が必要'};
+  if(t-ph.t0<0)return{why:'着水が離台より前になっています'};const r=attCore(ph.par,ph.t0,t,xp);if(!r)return{why:'この時刻には腰がすでに水中(計算上)'};
+  if(ph.smp){const sd=k=>{const a=ph.smp.map(p=>attCore(p,ph.t0,t,xp)).filter(Boolean).map(q=>q[k]);if(a.length<100)return null;const m=a.reduce((q,x)=>q+x,0)/a.length;return Math.sqrt(a.reduce((q,x)=>q+(x-m)**2,0)/(a.length-1));};
+    r.sd={vec:sd('vec'),att:sd('att'),aoa:sd('aoa')};}
+  return r;}
+function attRows(nm,k,et,ex){const r=attitudeAt(et(k),ex(k)),ok=r.vec!=null,a=r.aoa,sd=r.sd||{};
+  const aoaTxt=ok?`${a>0?'+':''}${a.toFixed(1)}`:'',pm=x=>x!=null&&isFinite(x)?` ±${x.toFixed(1)}`:'';
+  const attCell=ok?{v:r.att.toFixed(1),sd:sd.att!=null?sd.att.toFixed(1):'',h:`${r.att.toFixed(1)}<span class="pm">${pm(sd.att)}</span><span class="ref" style="color:var(--muted)">(迎角 ${aoaTxt}°${pm(sd.aoa)})</span>`}:{v:'',h:'—'};
+  return[[`— ${nm}着水時`+(ok?'':`(${r.why})`),'',''],
+    [`${nm}着水時の重心ベクトル角`,cellPM(ok?r.vec:null,sd.vec,1),'°'],
+    Object.assign([`${nm}着水時の姿勢角(${nm}−重心)`,attCell,'°'],{key:true,extra:ok?[{item:`${nm}着水時の迎角`,value:aoaTxt,sd:sd.aoa!=null?sd.aoa.toFixed(1):'',unit:'°'}]:[]})
+];}
+function hipAnalysis(){const pts=(S.hip||[]).map(q=>{const cm=camModel(q.src);if(!cm)return null;const r=cm.proj(...q.uv,laneYof(q.src));return{t:rtm(q.src,q.frame),X:r.X,Z:r.Z};}).filter(Boolean);
+  const out={n:pts.length,pts};const cm0=camModel(R.cur)||camModel(0);if(cm0){out.f=cm0.f;out.C=cm0.C;}
+  if(S.toeCheck){const cm=camModel(S.toeCheck.src);if(cm)out.toe=cm.proj(...S.toeCheck.uv,laneYof(S.toeCheck.src));}
+  if(pts.length>=2){const a=pts[0],b=pts[pts.length-1];out.v2=(b.X-a.X)/(b.t-a.t);out.z0=a.Z;out.z1=b.Z;out.dt=b.t-a.t;
+    const n=pts.length,mt=pts.reduce((s,p)=>s+p.t,0)/n,mx=pts.reduce((s,p)=>s+p.X,0)/n;let sxy=0,sxx=0;pts.forEach(p=>{sxy+=(p.t-mt)*(p.X-mx);sxx+=(p.t-mt)**2;});
+    if(n>=3&&sxx>0){const vx=sxy/sxx,ax=mx-vx*mt,t0=pts[0].t,G=9.81;
+      let sy=0,st=0,sty=0,stt=0;pts.forEach(p=>{const tt=p.t-t0,y=p.Z+G/2*tt*tt;sy+=y;st+=tt;sty+=tt*y;stt+=tt*tt;});
+      const den=n*stt-st*st;if(den>0&&vx>0){const vz0=(n*sty-st*sy)/den,z0=(sy-vz0*st)/n;
+        const zr=Math.sqrt(pts.reduce((q,p)=>{const tt=p.t-t0;return q+(p.Z-(z0+vz0*tt-G/2*tt*tt))**2;},0)/n);
+        const tau=z0>0?(vz0+Math.sqrt(vz0*vz0+2*G*z0))/G:null,vze=tau!=null?vz0-G*tau:null;
+        out.ph={t0,x0:ax+vx*t0,z0,vx,vz0,ang0:Math.atan2(vz0,vx)*180/Math.PI,sp0:Math.hypot(vx,vz0),zr,
+          tau,te:tau!=null?t0+tau:null,xe:tau!=null?ax+vx*(t0+tau):null,vze,ange:vze!=null?Math.atan2(-vze,vx)*180/Math.PI:null,spe:vze!=null?Math.hypot(vx,vze):null};
+        // ±1σ: 当てはめの残差 → パラメータの共分散 → モンテカルロで各指標へ伝播
+        out.ph.par={ax,vx,z0,vz0};
+        if(n>=4){const ssx=pts.reduce((q,p)=>q+(p.X-ax-vx*p.t)**2,0),s2x=ssx/(n-2),vV=s2x/sxx,vA=s2x*(1/n+mt*mt/sxx),cAV=-mt*s2x/sxx;
+          const ssz=pts.reduce((q,p)=>{const tt=p.t-t0;return q+(p.Z-(z0+vz0*tt-G/2*tt*tt))**2;},0),s2z=ssz/(n-2),vZ=stt*s2z/den,vW=n*s2z/den,cZW=-st*s2z/den;
+          const ch=(a,c,b)=>{const l11=Math.sqrt(Math.max(a,0)),l21=l11>0?c/l11:0,l22=Math.sqrt(Math.max(b-l21*l21,0));return[l11,l21,l22];};
+          const LX=ch(vA,cAV,vV),LZ=ch(vZ,cZW,vW);let seed=12345;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return(seed+.5)/4294967296;};
+          const gn=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(2*Math.PI*rnd());const smp=[];
+          for(let k=0;k<1500;k++){const e1=gn(),e2=gn(),e3=gn(),e4=gn();smp.push({ax:ax+LX[0]*e1,vx:vx+LX[1]*e1+LX[2]*e2,z0:z0+LZ[0]*e3,vz0:vz0+LZ[1]*e3+LZ[2]*e4});}
+          out.ph.smp=smp;out.sdv=Math.sqrt(vV);
+          const sd=f=>{const a=smp.map(f).filter(x=>x!=null&&isFinite(x));if(a.length<100)return null;const m=a.reduce((q,x)=>q+x,0)/a.length;return Math.sqrt(a.reduce((q,x)=>q+(x-m)**2,0)/(a.length-1));};
+          const D2=p=>{const tau=p.z0>0?(p.vz0+Math.sqrt(p.vz0*p.vz0+2*G*p.z0))/G:null;return tau==null?null:{tau,vze:p.vz0-G*tau};};
+          out.ph.sd={ang0:sd(p=>Math.atan2(p.vz0,p.vx)*180/Math.PI),sp0:sd(p=>Math.hypot(p.vx,p.vz0)),vz0:sd(p=>p.vz0),
+            ange:sd(p=>{const d=D2(p);return d&&Math.atan2(-d.vze,p.vx)*180/Math.PI;}),te:sd(p=>{const d=D2(p);return d&&d.tau;}),
+            xe:sd(p=>{const d=D2(p);return d&&p.ax+p.vx*(t0+d.tau);}),spe:sd(p=>{const d=D2(p);return d&&Math.hypot(p.vx,d.vze);})};}}}
+    if(n>=3&&sxx>0){out.v=sxy/sxx;const a0=mx-out.v*mt;out.rms=Math.sqrt(pts.reduce((s,p)=>s+(p.X-a0-out.v*p.t)**2,0)/n);}
+    if(n>=4){const A=[[0,0,0],[0,0,0],[0,0,0]],B=[0,0,0];pts.forEach(p=>{const x=p.t-mt,r=[1,x,x*x];for(let i=0;i<3;i++){B[i]+=r[i]*p.Z;for(let j=0;j<3;j++)A[i][j]+=r[i]*r[j];}});
+      const c=solve(A,B);if(c){out.g=-2*c[2];}}}
+  return out;}
+const ENT=[{k:'finger',n:'指先'},{k:'head',n:'頭頂'},{k:'toe',n:'つま先'}];
+function entryUI(){const box=$('entryBtns');box.hidden=R.mode!=='entry';box.innerHTML='';
+  ENT.forEach(e=>{const b=document.createElement('button');const d=S.entry[e.k];b.className=R.entryK===e.k?'on':'';
+    b.innerHTML=`${e.n}<span class="lbl" style="color:inherit;opacity:.8;margin-left:4px">${d?d.x.toFixed(2)+'m':'—'}</span>`;b.onclick=()=>{R.entryK=e.k;entryUI();hud();
+      if(d&&d.src===R.cur)seek(d.frame);};box.appendChild(b);});
+  const c=document.createElement('button');c.textContent='着水点を削除';c.onclick=()=>{if(!c.dataset.c){c.dataset.c=1;c.textContent='もう一度押すと削除';return;}S.entry={};R.entryK='finger';entryUI();save();refresh();draw();};box.appendChild(c);}
+/* モード。null = 未選択(映像をクリックしても点は入らない)。校正以外は、校正をロックするまで選べない */
+const MODES={big:'modeBig',calib:'modeLane',line:'modeLine',head:'modeHead',entry:'modeEntry',hip:'modeHip',block:'modeBlock'};
+const MNOTE={head:'頭頂をクリック',hip:'足離れから入水直前まで、腰骨のあたりをクリック',entry:'水面に入ったフレームでクリック',block:'台の先端をクリック'};
+/* 校正モード = 外枠・レーン4隅・目地の3つの手順の全体。'cal' は、どの手順も選んでいない状態(点を動かすことだけできる) */
+const isCal=m=>m==='cal'||m==='big'||m==='calib'||m==='line';
+const modeOK=m=>m==null||(m==='calib'||m==='cal'?!src().calibLocked:m==='line'||m==='big'?isTile(src())&&!src().calibLocked:!!src().calibLocked);
+const startMode=()=>!src().calibLocked&&isTile(src())&&!src().calib.some(Boolean)&&src().big.some(p=>!p)?'big':!src().calibLocked&&cal(src()).some(p=>!p)?'calib':!src().calibLocked&&isTile(src())&&nextLine(src())!=null?'line':null;
+function setMode(m){if(!modeOK(m))m=null;R.sel=R.hot=null;R.pick=false;cv.style.cursor='';if(m==='big'&&R.mode!=='big')R.bigK=Math.max(0,src().big.findIndex(p=>!p));R.mode=m;if(!R.entryK)R.entryK='finger';modeUI();entryUI();hipUI();camUI();hud();draw();}
+function modeUI(){for(const k in MODES){const b=$(MODES[k]);b.className=R.mode===k?'on':'';b.disabled=!modeOK(k);b.setAttribute('aria-pressed',R.mode===k);}
+  {const b=$('modeCalib'),on=isCal(R.mode);b.className=on?'on':'';b.disabled=!!src().calibLocked;b.textContent=on?'校正中(押すと終わる)':'校正を始める';b.setAttribute('aria-pressed',on);}
+  $('modeNote').textContent=!src().calibLocked?'「準備」で校正をロックすると選べます':MNOTE[R.mode]?MNOTE[R.mode]+'。もう一度ボタンを押すと未選択に戻ります':'未選択: 映像をクリックしても点は入りません';
+  $('calNote').textContent=src().calibLocked?'':R.mode==='cal'?'点をドラッグして直せます。置くときは、下の「…を置く」を押します':isCal(R.mode)?'映像をクリックして点を置きます':'「校正を始める」を押すと、まだ置いていない点から始まります';}
+for(const k in MODES)$(MODES[k]).onclick=()=>{const on=R.mode!==k;setMode(on?k:isCal(k)?'cal':null);if(on&&k==='block'&&S.toeCheck&&S.toeCheck.src===R.cur)seek(S.toeCheck.frame);};
+$('modeCalib').onclick=()=>setMode(isCal(R.mode)?null:startMode()||'cal');
+/* 準備(1〜3)の表示。終了すると完全に隠す */
+function setPrep(on){R.prep=on;$('prep').hidden=!on;$('prepOn').className=on?'on':'';$('prepOff').className=on?'':'on';}
+$('prepOn').onclick=()=>setPrep(true);
+$('prepOff').onclick=()=>{const s=src(),lock=!s.calibLocked&&!!R.H[R.cur],msg=[];if(lock)s.calibLocked=true;
+  if(lock)msg.push('校正をロックしました');else if(!s.calibLocked)msg.push('校正が終わっていません');if(s.offset==null)msg.push('時刻合わせがまだです');
+  setPrep(false);if(isCal(R.mode))setMode(null);else{modeUI();camUI();}save();draw();if(msg.length)toast(`${s.name}: ${msg.join('。')}`,!s.calibLocked||s.offset==null);};
+function lapUI(){const box=$('lapBtns'),a=autoLap(rtm(R.cur,R.frame[R.cur]||0)),cur=a??R.lapManual;box.innerHTML='';
+  for(let k=1;k<=nLaps();k++){const b=document.createElement('button');b.textContent=k;b.className=k===cur?'on':'';b.disabled=a!=null;b.onclick=()=>{R.lapManual=k;lapUI();hud();};box.appendChild(b);}
+  $('lapAuto').textContent=nLaps()===1?'':a!=null?'(壁の時刻から自動)':'(手動。スプリットか壁の目視を入れると自動)';}
+
+/* ---------- camera / sync UI ---------- */
+function camUI(){toeUI();const s=src(),i=R.cur;$('camTitle').textContent=`2 ${s.name} の校正`;$('syncTitle').textContent=`3 ${s.name} の時刻合わせ`;
+  $('fps').value=s.fps;$('laneW').value=s.laneW;$('nearX').value=refN(s);$('farX').value=refF(s);$('calibType').value=s.calibType;
+  $('nearLbl').textContent=isPole(s)?'スタート側ポール (m)':'手前の基準 (m)';$('farLbl').textContent=isPole(s)?'反対側ポール (m)':'奥の基準 (m)';$('hintPole').hidden=!isPole(s);$('hintRope').hidden=isPole(s)||isTile(s);$('hintTile').hidden=!isTile(s);tileUI();
+  for(const k of['nearX','farX','laneW','calibType'])$(k).disabled=!!s.calibLocked;
+  $('laneY').value=s.laneY??'';
+  $('clearCalib').disabled=!!s.calibLocked||!cal(s).some(Boolean);
+  const lb=$('lockBtn');lb.disabled=!s.calibLocked&&!R.H[i];lb.className=s.calibLocked?'on':'';lb.textContent=s.calibLocked?'ロック中(押すと解除)':'ロック';
+  $('bigBox').hidden=!isTile(s);if(isTile(s)){const bb=$('bigBtns');bb.innerHTML='';s.big.forEach((p,k)=>{const b=document.createElement('button');b.className=R.mode==='big'&&R.bigK===k?'on':'';b.disabled=!!s.calibLocked;b.innerHTML=`<span>${BN[k]} ${k<2?s.nearX:s.farX}m × ${k%2?'手前':'奥'}のロープ</span><span class="st">${p?'済':'—'}</span>`;b.onclick=()=>{setMode('big');R.bigK=k;R.pick=!!s.big[k];camUI();hud();};bb.appendChild(b);});
+    $('bigFlip').textContent=`${s.nearX}m と ${s.farX}m を入れ替える`;$('bigFlip').disabled=!!s.calibLocked||!s.big.some(Boolean)||s.calib.some(Boolean);$('bigFlip').title='スタート側が逆のレースで、同じ外枠と5mラインを使うときに押します(レーンの4隅を置く前だけ)';$('clearBig').disabled=!!s.calibLocked||!s.big.some(Boolean);}
+  const box=$('calibBtns');box.innerHTML='';
+  cal(s).forEach((pt,k)=>{const n=cname(s,k),b=document.createElement('button');b.className=R.mode==='calib'&&R.active===k?'on':'';
+    b.innerHTML=`<span>${!isPole(s)?`${n} ${k<2?s.nearX:s.farX}m × ロープ${k%2+1}`:k<4?`${n} ${k<2?s.poleNear:s.poleFar}m ポール ${k%2?'手前':'奥'}`:`${n} ロープ${k%2+1} ${k<6?'スタート側':'反対側'}の壁`}</span><span class="st">${pt?'済':'—'}</span>`;b.disabled=!!s.calibLocked;b.onclick=()=>{R.active=k;setMode('calib');R.pick=!!cal(s)[k];};box.appendChild(b);});
+  $('laneTitle').textContent=isTile(s)?'② レーンの4隅(外枠の壁の線の上)':isPole(s)?'ポール4点とロープ A〜D':'ロープ4点';$('modeLane').textContent=isTile(s)?'レーン4隅を置く':'点を置く';
+  if(isTile(s))$('clearCalib').textContent=$('clearCalib').dataset.c?$('clearCalib').textContent:'レーンの4隅を削除';else if(!$('clearCalib').dataset.c)$('clearCalib').textContent='校正ポイントを削除';
+  const st=$('calibStatus'),n=cal(s).filter(Boolean).length,W=R.calWall[i];
+  if(R.calWhy[i]){st.className='status warn';st.textContent=R.calWhy[i];}
+  else if(isPole(s)&&n<8){st.className='status';st.textContent=`${n} / 8 点。`+(R.HPi[i]?'映像の線がポールの根元を通っているか確認し、続けてロープの A〜D を置いてください。':'P1〜P4 を置くと 5m ごとの線が映像に重なります。');}
+  else if(isTile(s)&&(n<4||tileXs(s).length<2)){st.className='status';st.textContent=`外枠 ${s.big.filter(Boolean).length} / 4 点、レーンの4隅 ${n} / 4 点、5mライン ${tileXs(s).length} / ${lineXs(s).length} 本。`+(hasBig(s)&&n<4?'水色の壁の線の上に、レーンの4隅を置いてください。':n<4?'まず外枠を置くと、壁の線と5mのガイドラインが出ます。':'橙色のガイドラインは目安です(プールサイドでは 1m 近くずれることがあります)。近くにある正しい目地をクリックしてください。')+`5mライン2本以上で校正できます。`;}
+  else if(isTile(s)&&R.H[i]){const m=lineXs(s).filter(X=>!s.tile[X]&&!s.tileB[X]),one=lineXs(s).filter(X=>!s.tile[X]!==!s.tileB[X]),dev=Math.max(...R.T[i].K.map(q=>Math.abs(q[0]-q[1])));const vd=R.T[i].vd>0.3,mis=R.T[i].px>10,np=Object.values(S.passes||{}).filter(p=>p.src===i).length;st.className='status '+(m.length||vd||mis?'warn':'ok');
+    st.textContent=(m.length?`校正できていますが、${m.join('m・')}m の目地がまだです。置くとより正確になります。`:'校正済み。')+(hasBig(s)?'':'外枠がありません。置くと、レーンの4隅のゆがみが小さくなります。')+(one.length?`${one.join('m・')}m は片側だけです。両側に置くと線の向きがより確かになります(見えなければ片側で構いません)。`:'')+`黄色の目盛りが目地と重なっているか確認してください(目地の数え間違いが分かります)。${hasBig(s)?'外枠':'4隅'}だけの場合からの補正は最大 ${fmt(dev)} m です。`+(mis?` 目地と${hasBig(s)?'外枠':'4隅'}が最大 ${Math.round(R.T[i].px)} 画素食い違っています。目地を1枚数え間違えていないか、${hasBig(s)?'枠1〜枠4':'A〜D'} の位置が正しいか確認してください。`:'')+(np&&!s.calibLocked?` 目視で確定した通過が ${np} 件あります。線を変えた場合は確かめ直してください。`:'')+(vd?` 5mラインの向きが、今の4隅から計算した向きと最大 ${fmt(R.T[i].vd)} m 違います。4隅かカメラの位置を確認し、どちらも正しければ「線の向きを計算し直す」を押してください。`:'');}
+  else if(n<4){st.className='status';st.textContent=`${n} / 4 点。4点を置くと5mごとの目盛りが映像に重なります。`;}
+  else if(!R.H[i]){st.className='status warn';st.textContent='計算できませんでした。点の配置か、手前・奥の基準の値を確認してください。';}
+  else if(isPole(s)){const bad=Math.max(Math.abs(W[0]),Math.abs(W[1]),Math.abs(W[2]-L()),Math.abs(W[3]-L()))>0.5;st.className='status '+(bad?'warn':'ok');
+    st.textContent=`校正済み。検算: ポール基準での壁の位置(推定)は、スタート側 ${fmt(W[0])} / ${fmt(W[1])} m、反対側 ${fmt(W[2])} / ${fmt(W[3])} m です。`+(bad?`0 と ${L()} から 0.5m を超えてずれています。A〜D を壁に置いた場合は、ポールの点と距離を確認してください。`:`0 と ${L()} に近いほど合っています。`);}
+  else{st.className='status ok';st.textContent='校正済み。黄色の目盛りがロープの色の切替などと合っているか確認してください。';}
+  const ss=$('syncStatus');if(s.offset==null){ss.className='status';ss.textContent='まだ合わせていません。レース時刻は動画時刻のままです。';}
+  else{ss.className='status ok';ss.textContent=`${s.syncDesc}で合わせ済み(動画 ${fmt(s.offset,3)} s = レース 0.00 s)`;}
+  const sel=$('syncOfficial');sel.innerHTML='';const opts=[['final',`ゴールのタッチ(公式タイム)`]];walls().forEach(w=>opts.push(['s'+w,`${w}m 壁のタッチ(スプリット)`]));
+  opts.forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.appendChild(o);});
+  $('commonUse').disabled=!S.common;$('commonUse').title=S.common?`共通イベント = ${fmt(S.common.t,3)} s(${S.common.from})`:'';}
+/* ---------- 5mライン(タイル) ---------- */
+/* 目地を直したら線の向きも計算し直す。4隅がまだなら、前の向きのまま使う */
+function editTile(s){if(baseOf(s).calib.every(Boolean))s.tileVp=null;s.tileName='';}
+/* 線の向きを今の値で固定する。レーンの4隅を置き直しても5mラインが動かないようにする */
+function keepLines(i){const s=S.sources[i];if(isTile(s)&&R.vp[i])s.tileVp=[...R.vp[i]];}
+function lineDone(i){recalcH(i);camUI();save();refresh();draw();hud();}
+const LINES='race-analyzer-lines';
+const lineLib=()=>{try{const a=JSON.parse(localStorage.getItem(LINES)||'[]');return Array.isArray(a)?a:[];}catch(_){return[];}};
+/* 保存に入っているもの。外枠は4点そろっているときだけ */
+const lineN=o=>new Set([...Object.keys(o.tile||{}),...Object.keys(o.tileB||{})]).size;
+const lineWhat=o=>[o.big&&o.big.every(Boolean)?'外枠':'外枠なし',lineN(o)?`5mライン${lineN(o)}本`:'5mラインなし'].join('・');
+function tileUI(){const s=src(),i=R.cur,lk=!!s.calibLocked,box=$('lineBtns');$('tileBox').hidden=!isTile(s);if(!isTile(s))return;box.innerHTML='';
+  box.style.gridTemplateColumns=`repeat(${Math.max(1,lineXs(s).length)},minmax(0,1fr))`;
+  for(const k of['tileB','tile'])lineXs(s).forEach(X=>{const b=document.createElement('button');b.disabled=!R.ready[i];b.title='押すと、この場所を拡大します';b.innerHTML=`<span>${X}m ${SIDE[k]}</span><span class="st">${s[k][X]?'済':'—'}</span>`;b.onclick=()=>lineZoom(X,k);box.appendChild(b);});
+  $('tileFrom').textContent=s.tileName?`「${s.tileName}」を使用中`:'';
+  $('lineDir').disabled=lk||hasBig(s)||!s.tileVp||!s.calib.every(Boolean);$('clearLines').disabled=lk||!tileXs(s).length;{const ln=R.vp[i]&&tileXs(s).length>1,bg=hasBig(s);$('lineSave').disabled=!ln&&!bg;$('lineWhat').textContent=ln||bg?'保存する内容: '+lineWhat(s):'外枠4点か、5mライン2本以上を置くと保存できます';}
+  const nm=$('lineName');if(document.activeElement!==nm&&!nm.value)nm.value=s.tileName||(R.files[i]?R.files[i].name.replace(/\.[^.]+$/,''):'');
+  const sel=$('lineSel'),old=sel.value,a=lineLib();sel.innerHTML='';if(!a.length)sel.appendChild(new Option('まだありません',''));
+  a.forEach(o=>sel.appendChild(new Option(`${o.name}(${o.date}、${lineWhat(o)})`,o.name)));if(a.some(o=>o.name===old))sel.value=old;
+  $('lineUse').disabled=lk||!a.length;$('lineDel').disabled=!a.length;$('lineImport').disabled=lk;}
+/* 5mラインの目地のあたりを拡大する。目地がまだなら、同じ側に置いた目地と同じ高さの所 */
+function lineZoom(X,k){const s=src(),i=R.cur,l=tileLine(i,X),G=R.G[i],P=tilePts(s).filter(p=>p.k===k),vh=R.vids[i].videoHeight;if(!s.calibLocked)setMode(baseOf(s).calib.every(Boolean)?'line':'calib');
+  if(!l){toast('先にレーンの4隅 A〜D を置いてください',true);return;}
+  let p=s[k][X];if(!p&&P.length&&G)p=meet(l,cross(h3(P.reduce((a,b)=>Math.abs(b.X-X)<Math.abs(a.X-X)?b:a).uv),[G[0],G[3],G[6]]));
+  const known=!!p;if(!p&&G){const y=ap(G,X,.5)[1],v=k==='tile'?(y+vh)/2:y*.8;p=[-(l[1]*v+l[2])/l[0],v];}if(!p||!p.every(isFinite))return;
+  const r=wrap.getBoundingClientRect(),w=(s.vw||R.vids[i].videoWidth)/(known?9:3),z=r.width/w;R.view[i]={s:z,ox:r.width/2-p[0]*z,oy:r.height/2-p[1]*z};R.cursor=null;draw();}
+/* 保存したラインを今のカメラに入れる。4隅がなくても線は出るので、目地に重なるかをすぐ確かめられる */
+const lineRec=(s,name)=>({name,date:todayStr(),pool:L(),vw:s.vw,vh:s.vh,nearX:s.nearX,farX:s.farX,big:s.big,tile:s.tile,tileB:s.tileB,vp:s.tileVp});
+/* 全データのリセットで消える5mラインを、呼び出せるように1つだけ残しておく */
+function stashLines(s,i){const name='前回のライン'+(S.sources.length>1?' '+s.name:'');try{localStorage.setItem(LINES,JSON.stringify([lineRec(s,name),...lineLib().filter(o=>o.name!==name)]));}catch(_){}}
+function useLines(o){const s=src(),i=R.cur;if(s.calibLocked)return;
+  if(+o.pool!==L()){toast(`この保存は ${o.pool}m プールのものです`,true);return;}
+  if(s.vw&&o.vw&&(s.vw!==o.vw||s.vh!==o.vh)){toast(`動画の大きさが違うので使えません(保存 ${o.vw}×${o.vh}、動画 ${s.vw}×${s.vh})`,true);return;}
+  /* 保存に入っていないほう(外枠か5mライン)は、今あるものを消さずに残す */
+  const n=lineN(o),fr=!!o.big&&o.big.every(Boolean),own=hasBig(s);
+  if(n){s.tile=JSON.parse(JSON.stringify(o.tile));s.tileB=JSON.parse(JSON.stringify(o.tileB||{}));}
+  if(fr)s.big=o.big.map(p=>[...p]);
+  if(fr||!own){s.nearX=o.nearX;s.farX=o.farX;}
+  s.tileVp=n&&o.vp&&(fr||!own)?[...o.vp]:null;s.tileName=o.name;$('lineName').value=o.name;
+  recalcH(i);setMode(!n?startMode()||'cal':s.calib.every(Boolean)?'line':'calib');save();refresh();toast(`「${o.name}」の${[fr?'外枠':'',n?'5mライン':''].filter(Boolean).join('と')}を入れました。線が${n?'目地':'壁'}に重なっているか確かめてください(カメラが動いていると使えません)`);}
+$('lineDir').onclick=()=>{const s=src();if(s.calibLocked)return;s.tileVp=null;s.tileName='';lineDone(R.cur);toast('今の4隅と目地から、線の向きを計算し直しました');};
+$('lineSave').onclick=()=>{const b=$('lineSave'),s=src(),name=$('lineName').value.trim();if(!name){toast('保存する名前を入れてください',true);return;}
+  const a=lineLib(),k=a.findIndex(o=>o.name===name);if(k>=0&&b.dataset.c!==name){b.dataset.c=name;b.textContent='同じ名前があります。もう一度押すと上書き';setTimeout(()=>{delete b.dataset.c;b.textContent='外枠と5mラインを保存';},4000);return;}
+  delete b.dataset.c;b.textContent='外枠と5mラインを保存';keepLines(R.cur);s.tileName=name;
+  const o=lineRec(s,name);if(k>=0)a[k]=o;else a.unshift(o);
+  try{localStorage.setItem(LINES,JSON.stringify(a));}catch(e){toast('保存できませんでした: '+e.message,true);return;}
+  save();camUI();$('lineSel').value=name;toast(`「${name}」に保存しました(${lineWhat(o)})。ほかのレーンや、同じ位置から撮った動画で使えます`);};
+$('lineUse').onclick=()=>{const o=lineLib().find(o=>o.name===$('lineSel').value);if(o)useLines(o);};
+$('lineImport').onclick=async()=>{const f=await pickFile([{description:'RACE ANALYZER 分析データ',accept:{'application/json':['.json']}}]);if(f===undefined)$('lineFile').click();else if(f)importLines(f);};
+$('lineFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importLines(f);};
+async function importLines(f){try{const o=JSON.parse(await f.text()),d=o.data||o,q=(d.sources||[]).find(q=>q&&q.calibType==='tile'&&(lineN(q)>1||(q.big||[]).filter(Boolean).length===4));if(!q){toast('このデータには外枠も5mラインも入っていません',true);return;}
+    let vp=q.tileVp;q.tile??={};q.tileB??={};q.big??=Array(4).fill(null);if(!vp&&baseOf(q).calib.every(Boolean))vp=tileVpOf(q);
+    useLines({name:q.tileName||f.name.replace(/\.[^.]+$/,''),pool:d.race.pool,vw:q.vw,vh:q.vh,nearX:q.nearX,farX:q.farX,big:q.big,tile:q.tile,tileB:q.tileB,vp});}
+  catch(err){toast('読み込めませんでした: '+err.message,true);}}
+const num=v=>v===''||v==null?null:+v;
+$('fps').onchange=e=>{const s=src();s.fps=+e.target.value||59.94;if(R.ready[R.cur])setTotal(R.cur);save();refresh();clock();toeUI();};
+$('laneY').onchange=e=>{src().laneY=e.target.value===''?null:+e.target.value;save();refresh();};
+$('calibType').onchange=e=>{const s=src();if(s.calibLocked)return;s.calibType=e.target.value;const kept=shareRopes(s),pk=isTile(s)&&!tileXs(s).length?[[s.poleNear,0,'tileB'],[s.poleNear,1,'tile'],[s.poleFar,2,'tileB'],[s.poleFar,3,'tile']].filter(([X,j])=>s.pcal[j]&&lineXs(s).includes(X)):[];pk.forEach(([X,j,k])=>s[k][X]=[...s.pcal[j]]);R.active=Math.max(0,cal(s).findIndex(p=>!p));recalcH(R.cur);setMode(startMode()||'calib');save();refresh();const np=Object.keys(S.passes||{}).length;if(np)toast(`目視で確定した通過が ${np} 件あります。前の線に合わせた値のまま残るので、新しい線で確かめ直してください`,true);else if(kept||pk.length)toast([kept?'レーンの4隅 A〜D':'',pk.length?`ポールの点(${pk.map(q=>q[0]+'m'+SIDE[q[2]]).join('・')}の目地)`:''].filter(Boolean).join('と')+'を引き継ぎました');};
+for(const k of['nearX','farX','laneW'])$(k).onchange=e=>{const s=src();s[isPole(s)&&k!=='laneW'?(k==='nearX'?'poleNear':'poleFar'):k]=+e.target.value;recalcH(R.cur);camUI();save();refresh();draw();};
+$('syncStart').onclick=()=>{const s=src();if(!R.ready[R.cur]){toast('動画が読み込まれていません',true);return;}s.offset=vt(R.cur,R.frame[R.cur]);s.syncDesc='号令の音';done();};
+function toeUI(){const q=S.toeOff,x=refRT(),st=$('toeStatus');$('toeGo').disabled=$('toeDel').disabled=!q;st.className='status';
+  if(!q){st.textContent='足離れは記録していません。';return;}
+  const at=`足離れ: ${S.sources.length>1?S.sources[q.src].name+' の ':''}F${q.frame}。`;
+  if(x.why==='sync'){st.textContent=at+'号令の音などで時刻を合わせると、参考RTが出ます。';return;}
+  if(x.why){st.textContent=at+'このカメラは公式RTで時刻を合わせているので、参考RTは出しません(公式RTと同じ値になるだけです)。';return;}
+  const odd=x.t<.4||x.t>1.2,snd=/^号令/.test(S.sources[q.src].syncDesc||'');st.className='status '+(odd?'warn':'ok');
+  st.textContent=at+`参考RT ${fmt(x.t)} s(コマの間隔による誤差 ±${fmt(x.e)} s)。`+(snd?'号令の音は遅れて届くので、実際より少し短めに出ます。':'')+(S.race.rt!=null?`公式RT ${fmt(S.race.rt)} s との差は ${x.t>=S.race.rt?'+':'−'}${fmt(Math.abs(x.t-S.race.rt))} s です。`:'')+(odd?'RTとしては不自然な値です。号令と足離れのフレームを確かめてください。':'');}
+$('toeSet').onclick=()=>{if(!R.ready[R.cur]){toast('動画が読み込まれていません',true);return;}S.toeOff={src:R.cur,frame:R.frame[R.cur]};save();camUI();refresh();draw();const x=refRT();toast(x.t!=null?`足離れを記録しました。参考RT ${fmt(x.t)} s`:'足離れを記録しました'+(x.why==='sync'?'。時刻を合わせると参考RTが出ます':''));};
+$('toeGo').onclick=()=>{const q=S.toeOff;if(!q)return;if(q.src!==R.cur)selectSrc(q.src);seek(q.frame);};
+$('toeDel').onclick=()=>{S.toeOff=null;save();camUI();refresh();draw();toast('足離れの記録を消しました');};
+$('syncRT').onclick=()=>{const s=src();if(S.race.rt==null){toast('公式RTが入力されていません(「1 レース」)。公式RTがないときは「足離れとして記録」を使ってください',true);return;}
+  s.offset=vt(R.cur,R.frame[R.cur])-S.race.rt;s.syncDesc=`足離れ + 公式RT ${S.race.rt.toFixed(2)}`;done();};
+$('syncOff').onclick=()=>{const s=src(),v=$('syncOfficial').value;const val=v==='final'?S.race.final:num(S.race.splits[+v.slice(1)]);
+  if(val==null){toast('その公式記録が入力されていません(「1 レース」)',true);return;}
+  s.offset=vt(R.cur,R.frame[R.cur])-val;s.syncDesc=v==='final'?`ゴールのタッチ ${val.toFixed(2)}`:`${v.slice(1)}m 壁のタッチ ${val.toFixed(2)}`;done();};
+$('commonSet').onclick=()=>{const s=src();if(s.offset==null){toast('先にこのカメラの時刻を合わせてください',true);return;}
+  S.common={t:rtm(R.cur,R.frame[R.cur]),from:s.name};toast(`共通イベントを記録: ${fmt(S.common.t,3)} s。別のカメラで同じ瞬間を表示して「合わせる」を押してください`);save();camUI();};
+$('commonUse').onclick=()=>{const s=src();if(!S.common)return;s.offset=vt(R.cur,R.frame[R.cur])-S.common.t;s.syncDesc=`共通イベント(${S.common.from} の ${fmt(S.common.t,3)} s)`;done();};
+function done(){S.points.sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame));S.events.sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame));toast('時刻を合わせました');save();camUI();clock();refresh();draw();}
+
+$('lockBtn').onclick=()=>{const s=src();s.calibLocked=!s.calibLocked;setMode(null);save();draw();toast(s.calibLocked?'校正をロックしました。モードを選べます':'校正のロックを解除しました');};
+function arm(btn,label,fn){btn.onclick=()=>{if(btn.dataset.c){delete btn.dataset.c;btn.textContent=label;btn.classList.remove('armed');fn();}
+  else{btn.dataset.c=1;btn.textContent='もう一度押すと'+(label.includes('リセット')?'リセット':'削除');btn.classList.add('armed');setTimeout(()=>{if(btn.dataset.c){delete btn.dataset.c;btn.textContent=label;btn.classList.remove('armed');}},3000);}};}
+arm($('clearCalib'),'校正ポイントを削除',()=>{const s=src();if(s.calibLocked)return;keepLines(R.cur);s.calib.fill(null);s.pcal.fill(null);R.active=0;recalcH(R.cur);setMode('calib');save();refresh();draw();toast(isTile(s)&&tileXs(s).length?'レーンの4隅を削除しました。外枠と5mラインは残しています':'校正ポイントを削除しました');});
+arm($('clearBig'),'外枠を削除',()=>{const s=src();if(s.calibLocked)return;s.big.fill(null);R.bigK=0;recalcH(R.cur);setMode('big');save();refresh();draw();toast('外枠を削除しました');});
+$('bigFlip').onclick=()=>{const s=src();if(s.calibLocked)return;flipAll(s);recalcH(R.cur);camUI();save();refresh();draw();toast('外枠と5mラインの向きを入れ替えました');};
+arm($('clearLines'),'5mラインを削除',()=>{const s=src();if(s.calibLocked)return;s.tile={};s.tileB={};s.tileVp=null;s.tileName='';recalcH(R.cur);setMode('line');save();refresh();draw();toast('5mラインを削除しました');});
+arm($('lineDel'),'保存から消す',()=>{const v=$('lineSel').value;localStorage.setItem(LINES,JSON.stringify(lineLib().filter(o=>o.name!==v)));camUI();toast(`保存した「${v}」を消しました`);});
+arm($('resetAll'),'全データをリセット',()=>{let kept=false;stopPlay();closeNum();
+  S.race={pool:S.race.pool,dist:S.race.dist,stroke:S.race.stroke||'自由形',rdate:todayStr(),meet:'',swimmer:'',rt:null,final:null,splits:{}};S.points=[];S.events=[];S.entry={};S.hip=[];S.toeCheck=null;S.toeOff=null;S.passes={};R.pass=null;S.common=null;S.memo='';
+  S.sources.forEach((s,i)=>{const n=newSrc(i);n.fps=s.fps;n.vw=s.vw;n.vh=s.vh;if(L()===50)n.calibType='rope';if(isTile(s)&&(hasBig(s)||tileXs(s).length>1)){keepLines(i);if(s.tileVp||hasBig(s)){stashLines(s,i);kept=true;}n.calibType='tile';}S.sources[i]=n;recalcH(i);});
+  if(L()===50&&S.sources[1]&&!isTile(S.sources[1])){S.sources[1].nearX=25;S.sources[1].farX=50;}
+  R.lapManual=1;R.active=0;applyAll();save();toast('全データをリセットしました(読み込んだ動画はそのままです)'+(kept?'。外枠と5mラインは「保存した外枠と5mライン」の「前回のライン」から呼び出せます':''));});
+/* ---------- race UI ---------- */
+function raceUI(){$('pool').value=S.race.pool;const ds=$('dist');ds.innerHTML='';(L()===25?[25,50,100]:[50,100]).forEach(d=>{const o=document.createElement('option');o.value=d;o.textContent=d+'m';ds.appendChild(o);});
+  if(!(L()===25?[25,50,100]:[50,100]).includes(D()))S.race.dist=50;ds.value=S.race.dist;
+  $('stroke').value=S.race.stroke||'自由形';
+  $('rt').value=S.race.rt??'';$('final').value=S.race.final??'';
+  const row=$('splitRow');row.innerHTML='';walls().forEach(w=>{const l=document.createElement('label');l.className='f';l.innerHTML=`${w}m スプリット (s)<input type="number" step="0.01" data-w="${w}">`;
+    const inp=l.querySelector('input');inp.value=S.race.splits[w]??'';inp.onchange=()=>{S.race.splits[w]=num(inp.value);save();refresh();clock();};row.appendChild(l);});
+  $('cpHint').textContent=`通過は 5m ごとに計算します。クリーン区間とターンの計測地点: ${cps().join(' / ')} m`+(walls().length?`(ターン壁 ${walls().join(' / ')} m)`:'');
+  R.lapManual=Math.min(R.lapManual,nLaps());lapUI();}
+$('pool').onchange=e=>{setTimeout(()=>$('fnPreview').textContent=baseName()+'.json',0);S.race.pool=+e.target.value;S.race.splits={};S.passes={};R.pass=null;S.sources.forEach((s,i)=>{if(!s.calib.some(Boolean)&&!s.pcal.some(Boolean)){if(!isTile(s)||!tileXs(s).length)s.calibType=L()===50?'rope':'tile';}recalcH(i);});R.active=Math.max(0,cal(src()).findIndex(p=>!p));raceUI();save();refresh();camUI();draw();};
+$('stroke').onchange=e=>{S.race.stroke=e.target.value;save();refresh();$('fnPreview').textContent=baseName()+'.json';};
+$('dist').onchange=e=>{setTimeout(()=>$('fnPreview').textContent=baseName()+'.json',0);S.race.dist=+e.target.value;S.race.splits={};for(const d in S.passes)if(+d>=D())delete S.passes[d];if(R.pass>=D())R.pass=null;raceUI();save();refresh();camUI();};
+$('rt').onchange=e=>{S.race.rt=num(e.target.value);save();refresh();toeUI();};
+$('final').onchange=e=>{S.race.final=num(e.target.value);save();refresh();};
+$('win').onchange=e=>{S.win=+e.target.value||1.5;save();refresh();};
+$('step').onchange=e=>{S.step=Math.max(1,+e.target.value||1);save();};
+
+/* ---------- transport ---------- */
+$('b1').onclick=()=>seek(R.frame[R.cur]-1);$('f1').onclick=()=>seek(R.frame[R.cur]+1);
+$('bBig').onclick=()=>seek(R.frame[R.cur]-S.step);$('fBig').onclick=()=>seek(R.frame[R.cur]+S.step);
+$('bPlay').onclick=togglePlay;$('scrub').oninput=e=>{stopPlay();seek(+e.target.value);};
+/* 数字の欄やスライダーを触った後でも、スペースキーで再生・停止できるようにする */
+const spaceOK=t=>t.tagName==='INPUT'&&(t.type==='range'||t.id==='nPlay');
+document.addEventListener('keydown',e=>{const t=e.target.tagName;if(e.key===' '&&spaceOK(e.target)&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();if(!e.repeat)togglePlay();return;}if(t==='INPUT'||t==='SELECT'||t==='TEXTAREA')return;if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const f=R.frame[R.cur]||0;
+  if(e.key==='ArrowRight'){e.preventDefault();stopPlay();seek(f+(e.shiftKey?S.step:1));}
+  else if(e.key==='ArrowLeft'){e.preventDefault();stopPlay();seek(f-(e.shiftKey?S.step:1));}
+  else if(e.key===' '){e.preventDefault();if(!e.repeat)togglePlay();}
+  else if(e.key==='f'||e.key==='F'){fit();}
+  else if(e.key==='Escape'&&R.drag){e.preventDefault();dragEnd(false);}
+  else if((e.key==='Delete'||e.key==='Backspace')&&setupOn()){e.preventDefault();if(R.drag)return;const g=R.sel&&setupPts(src()).find(p=>samePt(p,R.sel));if(g)delPt(src(),g);else toast('消す点をクリックして選んでから、Delete キーを押してください');}
+  else if(e.key==='Backspace'){e.preventDefault();if(R.mode!=='head')return;const k=S.points.map(p=>p.src).lastIndexOf(R.cur);if(k>=0){S.points.splice(k,1);save();refresh();draw();toast('最後の頭頂点を削除しました');}}
+  else if(e.key==='p'||e.key==='P'){e.preventDefault();setPass();}
+  else{const ev=EVB.find(x=>x.k===e.key.toUpperCase());if(ev){e.preventDefault();addEvent(ev.t);}}});
+new ResizeObserver(()=>{if(R.ready[R.cur]&&R.view[R.cur])draw();else sizeCanvas(),draw();drawChart();}).observe(wrap);
+
+/* ---------- audio / waveform ---------- */
+function waveUI(){const A=R.waveOn&&R.audio[R.cur];$('wave').hidden=!A;$('playN').disabled=!A;$('waveBtn').className=A?'on':'';$('waveBtn').textContent=A?'音声波形を隠す':'音声波形を表示';
+  $('waveMsg').textContent=A?'波形をクリックでそのフレームへ(音を出す: オン のときは N フレーム分を再生)。ホイールで拡大縮小。網掛けが今のフレーム、赤線がレース 0.00 s。':'';drawWave();}
+async function decodeAudio(){const i=R.cur,f=R.files[i];if(!f){toast(`${src().name}の動画ファイルを選び直してください`,true);return;}
+  $('waveMsg').textContent=`音声を解析中…(${(f.size/1e9).toFixed(2)} GB)`;$('waveBtn').disabled=true;
+  try{const ab=await f.arrayBuffer();const ac=new (window.AudioContext||window.webkitAudioContext)();const buf=await ac.decodeAudioData(ab);
+    const ch=buf.numberOfChannels,n=buf.length,mono=new Float32Array(n);for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let k=0;k<n;k++)mono[k]+=d[k]/ch;}
+    let mx=0;for(let k=0;k<n;k+=4){const a=Math.abs(mono[k]);if(a>mx)mx=a;}
+    R.audio[i]={sr:buf.sampleRate,data:mono,max:mx||1,buf,ac};showWave(true);toast('音声波形を表示しました(音を出す: オン)');}
+  catch(err){$('waveMsg').textContent='音声を読み込めませんでした。音声のない動画か、ファイルが大きすぎる可能性があります(レース前後だけに切り出すと読み込めます)。';console.error(err);}
+  finally{$('waveBtn').disabled=false;}}
+/* 波形を出したときに自動でオンにした音は、隠すときに元へ戻す(利用者が自分で切り替えた音はそのまま) */
+function showWave(on){R.waveOn=on;stopSound();if(on&&!R.sound){setSound(true);R.waveSound=true;}else if(!on&&R.waveSound){setSound(false);R.waveSound=false;}waveUI();}
+$('waveBtn').onclick=()=>{if(!R.audio[R.cur])decodeAudio();else showWave(!R.waveOn);};
+function setSound(on){R.sound=on;R.vids.forEach(v=>{if(v)v.muted=!on;});$('soundBtn').className=on?'on':'';$('soundBtn').textContent=on?'音を出す: オン':'音を出す: オフ';}
+$('soundBtn').onclick=()=>{R.waveSound=false;setSound(!R.sound);if(!R.sound)stopSound();};
+function stopSound(){const b=R.snd;R.snd=null;if(b)try{b.stop();}catch(_){}}
+function playFrames(f){const A=R.audio[R.cur];stopSound();if(!A)return;const fps=src().fps,n=Math.max(1,Math.round(+$('nPlay').value||1));
+  try{A.ac.resume();const b=A.ac.createBufferSource();b.buffer=A.buf;b.connect(A.ac.destination);b.start(0,Math.max(0,f/fps),n/fps);R.snd=b;b.onended=()=>{if(R.snd===b)R.snd=null;};}catch(_){}}
+$('playN').onclick=()=>{stopPlay();playFrames(R.frame[R.cur]||0);};
+function waveWin(){const A=R.audio[R.cur],fps=src().fps,f=R.frame[R.cur]||0,tc=(f+0.5)/fps,span=R.waveSpan;return{A,fps,f,t0:tc-span/2,span};}
+function drawWave(){const el=$('wave'),A=R.audio[R.cur];if(!A||el.hidden)return;const r=el.getBoundingClientRect(),d=devicePixelRatio||1;if(!r.width)return;
+  el.width=Math.round(r.width*d);el.height=Math.round(r.height*d);const g=el.getContext('2d');g.setTransform(d,0,0,d,0,0);
+  const W=r.width,H=r.height,{fps,f,t0,span}=waveWin(),pps=W/span,ink=css('--stage-ink');
+  g.fillStyle=css('--stage');g.fillRect(0,0,W,H);
+  const X=t=>(t-t0)*pps;
+  if(pps/fps>=4){g.strokeStyle='rgba(255,255,255,.10)';g.lineWidth=1;for(let k=Math.ceil(t0*fps);k<=(t0+span)*fps;k++){const x=Math.round(X(k/fps))+.5;g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();}}
+  g.fillStyle='rgba(73,175,220,.35)';g.fillRect(X(f/fps),0,Math.max(1,pps/fps),H);
+  const mid=H/2,sc=(H/2-6)/A.max,sr=A.sr,dat=A.data;g.fillStyle=ink;
+  for(let px=0;px<W;px++){const ta=t0+px/pps,ia=Math.floor(ta*sr),ib=Math.max(ia+1,Math.floor((ta+1/pps)*sr));if(ib<=0||ia>=dat.length)continue;
+    const a=Math.max(0,ia),b=Math.min(dat.length,ib),st=Math.max(1,Math.floor((b-a)/300));let lo=0,hi=0;for(let k=a;k<b;k+=st){const v=dat[k];if(v<lo)lo=v;if(v>hi)hi=v;}
+    g.fillRect(px,mid-hi*sc,1,Math.max(1,(hi-lo)*sc));}
+  const off=src().offset;if(off!=null){const x=X(off);if(x>=0&&x<=W){g.fillStyle=css('--rope');g.fillRect(x,0,2,H);g.font='600 11px '+css('--f-num');g.fillText('0.00',x+4,12);}}
+  g.font='11px '+css('--f-num');g.fillStyle='rgba(232,240,245,.7)';const steps=[0.01,0.02,0.05,0.1,0.2,0.5,1,2,5,10,30,60];const st=steps.find(s=>s*pps>=80)||60;
+  for(let t=Math.ceil(t0/st)*st;t<=t0+span;t+=st){const x=X(t);g.fillRect(x,H-6,1,6);g.fillText(t.toFixed(st<0.1?2:st<1?1:0)+'s',x+3,H-8);}
+  g.fillStyle='rgba(232,240,245,.7)';g.fillText(`表示幅 ${span<1?span.toFixed(2):span.toFixed(1)} s  F ${f}`,6,12);}
+const waveEl=$('wave');
+waveEl.addEventListener('click',e=>{const{A,fps,t0,span}=waveWin();if(!A)return;const r=waveEl.getBoundingClientRect(),t=t0+(e.clientX-r.left)/r.width*span;stopPlay();const fr=Math.floor(t*fps);seek(fr);if(R.sound)playFrames(fr);});
+waveEl.addEventListener('wheel',e=>{if(!R.audio[R.cur])return;e.preventDefault();R.waveSpan=Math.min(120,Math.max(0.1,R.waveSpan*(e.deltaY<0?1/1.25:1.25)));drawWave();},{passive:false});
+new ResizeObserver(()=>drawWave()).observe($('wave'));
+
+/* ---------- analysis ---------- */
+function fitPts(pts,Dd){if(pts.length<3)return{n:pts.length};
+  const T=pts.map(p=>rtm(p.src,p.frame)),X=pts.map(dist),n=T.length,mt=T.reduce((a,b)=>a+b)/n,mx=X.reduce((a,b)=>a+b)/n;
+  let sxy=0,sxx=0;for(let i=0;i<n;i++){sxy+=(T[i]-mt)*(X[i]-mx);sxx+=(T[i]-mt)**2;}if(sxx===0)return{n};
+  const v=sxy/sxx,a=mx-v*mt;return{n,v,a,t:(Dd-a)/v,t0:Math.min(...T),t1:Math.max(...T)};}
+function fitAt(Dd){const lap=Math.floor(Dd/L())+1;const pts=S.points.filter(p=>effLap(p)===lap&&Math.abs(dist(p)-Dd)<=S.win);
+  const r=fitPts(pts,Dd);r.D=Dd;const by=[...new Set(pts.map(p=>p.src))];
+  if(by.length>1){const fs=by.map(s=>fitPts(pts.filter(p=>p.src===s),Dd)).filter(f=>f.t!=null);if(fs.length>1)r.camDiff=Math.max(...fs.map(f=>f.t))-Math.min(...fs.map(f=>f.t));}
+  return r;}
+const evT=e=>rtm(e.src,e.frame);
+/* Lap k の浮き上がり。重複していれば、同じフレームに頭頂の点があるもの、なければ最後のものを使う */
+const headAt=e=>S.points.find(p=>p.src===e.src&&p.frame===e.frame);
+function breakoutOf(k){const a=S.events.filter(e=>e.type==='breakout'&&effLap(e)===k);return a.find(headAt)||a[a.length-1];}
+/* ---------- 5mごとの通過: 目視(線上の通過を確定) と 推定(前後の頭頂の点から計算) ---------- */
+const marks5=()=>{const a=[];for(let d=5;d<D();d+=5)a.push(d);return a;};
+const isWall=d=>d%L()===0,lapOf=d=>Math.floor(d/L())+1,passT=d=>{const p=S.passes[d];return p?rtm(p.src,p.frame):null;};
+function lineOf(K){const n=K.length;if(n<2)return null;const mt=K.reduce((q,k)=>q+k.t,0)/n,md=K.reduce((q,k)=>q+k.d,0)/n;let a=0,b=0;K.forEach(k=>{a+=(k.t-mt)*(k.d-md);b+=(k.t-mt)**2;});
+  if(!(b>0))return null;const v=a/b,ts=K.map(k=>k.t);return{v,a:md-v*mt,n,t0:Math.min(...ts),t1:Math.max(...ts)};}
+function estAt(Dd){const k=lapOf(Dd),no=why=>({t:null,n:0,why});
+  const U=breakoutOf(k),tb=U?evT(U):null;
+  const K=S.points.filter(p=>effLap(p)===k).map(p=>({t:rtm(p.src,p.frame),d:dist(p)}));
+  for(const d in S.passes)if(+d!==Dd&&lapOf(+d)===k)K.push({t:passT(d),d:+d});
+  K.sort((a,b)=>a.t-b.t);
+  const near=X=>Math.min(...X.map(q=>Math.abs(q.d-Dd)));
+  const out=(X,why,wide)=>{const f=lineOf(X);if(!f||!(f.v>0.3&&f.v<4))return no('点の順序か位置を確認');return{...f,t:(Dd-f.a)/f.v,near:near(X),why:why||'',wide:!!wide};};
+  let swim=K,xb=null;
+  if(tb!=null){swim=K.filter(q=>q.t>=tb-1e-6);
+    const at=headAt(U);if(at)xb=dist(at);
+    if(xb!=null&&Dd<xb){                                   // 潜水中。泳いでいる区間の点は使わない
+      const X=K.filter(q=>q.t<tb-1e-6);X.push({t:tb,d:xb});
+      if(k===1){const e=S.entry&&S.entry.head;if(e)X.push({t:rtm(e.src,e.frame),d:e.x});}else{const w=wallTime(k-1);if(w)X.push({t:w.t,d:(k-1)*L()});}
+      const lo=X.filter(q=>q.d<Dd).sort((a,b)=>b.d-a.d)[0],hi=X.filter(q=>q.d>=Dd).sort((a,b)=>a.d-b.d)[0];
+      if(!lo)return no(k===1?'潜水中。頭頂の着水点を記録すると推定できます':'潜水中。壁の時刻を記録すると推定できます');
+      return out([lo,hi],'潜水中の補間(粗い)',true);}}
+  const lo=swim.filter(q=>q.d<Dd).sort((a,b)=>b.d-a.d),hi=swim.filter(q=>q.d>=Dd).sort((a,b)=>a.d-b.d);
+  if(lo.length&&hi.length){const W=swim.filter(q=>Math.abs(q.d-Dd)<=S.win),both=W.some(q=>q.d<Dd)&&W.some(q=>q.d>=Dd),wide=hi[0].d-lo[0].d>5;
+    const X=W.length>=3&&both?W:[...lo.slice(0,2),...hi.slice(0,2)].filter((q,i,A)=>q===lo[0]||q===hi[0]||Math.abs(q.d-Dd)<=6);
+    return out(X,wide?`点の間隔が ${(hi[0].d-lo[0].d).toFixed(1)}m と広い`:'',wide);}
+  const one=lo.length?lo:hi;if(!one.length)return no('頭頂の点がありません');
+  if(!lo.length&&tb==null&&!(near(one)<=S.win&&one.length>=3))return no('手前に点がありません(浮き上がり U の記録も必要)');
+  if(!lo.length&&tb!=null&&xb==null)return no(`浮き上がりのフレーム(F ${U.frame})で頭頂もクリックしてください`);
+  if(near(one)>3)return no('近くに点がありません');
+  return out(one.slice(0,3),lo.length?'先に点がない':'手前に点がない',true);}
+function passAt(d){if(isWall(d)){const w=wallTime(d/L());return{d,wall:true,t:w?w.t:null,kind:w?(w.ref?'目視':'公式'):'',n:null};}
+  const e=estAt(d),s=passT(d);return s!=null?{...e,d,t:s,kind:'目視',est:e.t,seen:true,wide:false}:{...e,d,kind:e.t!=null?'推定':''};}
+const KIND_ORDER=['','推定','目視','公式'];
+function secs5(P){const all=[{d:0,t:0,kind:'公式'},...P,{d:D(),t:S.race.final,kind:S.race.final!=null?'公式':''}];
+  return all.slice(1).map((b,i)=>{const a=all[i],dt=a.t!=null&&b.t!=null?b.t-a.t:null;return{a:a.d,b:b.d,dt,v:dt>0?(b.d-a.d)/dt:null,kind:dt==null?'':KIND_ORDER[Math.min(KIND_ORDER.indexOf(a.kind),KIND_ORDER.indexOf(b.kind))],wide:!!(a.wide||b.wide)};});}
+$('foldPass').addEventListener('toggle',()=>{if(!$('foldPass').open&&R.pass!=null){R.pass=null;passUI();draw();}});
+function passUI(){const P=(R.A&&R.A.P)||[],box=$('passBtns');box.innerHTML='';
+  P.filter(p=>!p.wall).forEach(p=>{const b=document.createElement('button');b.className=R.pass===p.d?'on':'';b.textContent=`${p.d}m ${p.t!=null?fmt(p.t)+' '+p.kind:'—'}`;b.title=p.why||'';
+    b.onclick=()=>{stopPlay();if(R.pass===p.d){R.pass=null;passUI();draw();return;}R.pass=p.d;if(R.mode==='calib'||R.mode==='cal')setMode(null);
+      const s=S.passes[p.d];if(s){if(s.src!==R.cur&&S.sources[s.src])selectSrc(s.src);seek(s.frame);}else if(p.t!=null)seek((p.t+(src().offset??0))*src().fps);else toast(`${p.d}m: ${p.why}`,true);passUI();draw();};box.appendChild(b);});
+  $('passSet').disabled=R.pass==null;$('passClr').disabled=R.pass==null||!S.passes[R.pass];}
+function setPass(){const i=R.cur,d=R.pass;if(d==null){toast('先に「5mごとの通過」の地点を選んでください',true);return;}if(!R.ready[i]){toast('動画が読み込まれていません',true);return;}
+  if(src().offset==null){toast('先に時刻合わせをしてください',true);return;}
+  const t=rtm(i,R.frame[i]);if(t<=0||(S.race.final!=null&&t>=S.race.final)){toast('スタートからゴールまでの間のフレームではありません',true);return;}
+  for(const q of R.A.P)if(q.d!==d&&q.t!=null&&(q.seen||q.wall)&&(q.d<d)!==(q.t<t)){toast(`${q.d}m の通過(${fmt(q.t)} s)と順序が逆になります`,true);return;}
+  S.passes[d]={src:i,frame:R.frame[i]};save();refresh();draw();const e=R.A.P.find(p=>p.d===d);toast(`${d}m 目視 ${fmt(t)} s`+(e&&e.est!=null?`(推定との差 ${t-e.est>=0?'+':''}${fmt(t-e.est)} s)`:''));}
+$('passSet').onclick=setPass;$('passClr').onclick=()=>{if(R.pass==null)return;delete S.passes[R.pass];save();refresh();draw();toast(`${R.pass}m の目視を取り消しました`);};
+const lapEntries=k=>S.events.filter(e=>e.type==='entry'&&effLap(e)===k&&e.n!=null).sort((a,b)=>evT(a)-evT(b));
+function spanT(list){if(list.length<2)return null;for(let i=1;i<list.length;i++)if(list[i].n<=list[i-1].n)return null;const a=list[0],b=list[list.length-1],dn=b.n-a.n;if(dn<=0)return null;const span=evT(b)-evT(a);return{a,b,dn,span,tempo:span/dn};}
+/* ストローク区間泳速: Lap k の最初の1かきから最後の1かきまでの頭の点(目視の通過を含む)すべてに直線を当てはめた傾き。
+   点のない範囲へは延長しない。浮き上がりより前の点は使わない */
+function strokeSpeed(k,sp){if(!sp)return null;const ta=evT(sp.a),tb=evT(sp.b),U=breakoutOf(k),lo=Math.max(ta-0.3,U?evT(U)-1e-6:-1e9),hi=tb+0.3;
+  const K=S.points.filter(p=>effLap(p)===k).map(p=>({t:rtm(p.src,p.frame),d:dist(p)}));
+  for(const d in S.passes)if(lapOf(+d)===k){const t=passT(d);if(!K.some(q=>Math.abs(q.t-t)<1e-3))K.push({t,d:+d});}
+  const X=K.filter(q=>q.t>=lo&&q.t<=hi).sort((a,b)=>a.t-b.t),r={k,n:X.length,ta,tb,first:sp.a.n,last:sp.b.n};
+  if(X.length<3)return r;
+  const f=lineOf(X);if(!f||!(f.v>0.3&&f.v<4))return r;
+  r.t0=f.t0;r.t1=f.t1;r.d0=X[0].d;r.d1=X[X.length-1].d;r.v=f.v;r.rough=(r.t1-r.t0)<0.6*(tb-ta);return r;}
+/* ターン k の後、壁から10mを超えて浮き上がったか(浮き上がりのフレームに頭頂の点があるときだけ判定) */
+function lateBreak(k){const U=breakoutOf(k+1),q=U&&headAt(U);return!!q&&dist(q)-k*L()>10;}
+function analyse(){const C=[...cps()],late=new Set(),F={},P=marks5().map(passAt);P.forEach(p=>F[p.d]=p);if(S.sources.length>1)P.forEach(p=>{if(!p.wall)p.camDiff=fitAt(p.d).camDiff;});const t=d=>F[d]&&F[d].t!=null&&isFinite(F[d].t)?F[d].t:null;
+  const W=walls(),final=S.race.final;
+  const laps=[];for(let k=1;k<=nLaps();k++){const en=lapEntries(k),sp=spanT(en),pairs=[];
+    for(let i=0;i<en.length-1;i++)pairs.push({a:en[i],b:en[i+1],p:spanT([en[i],en[i+1]])});
+    laps.push({k,en,n:en.length?Math.max(...en.map(e=>e.n)):null,br:S.events.filter(e=>e.type==='breath'&&effLap(e)===k).length,bad:en.length>1&&!spanT(en),sp,tempo:sp?sp.tempo:null,pairs});}
+  W.forEach((w,i)=>{if(!lateBreak(i+1)||!C.includes(w+10))return;late.add(w+10);if(!C.includes(w+15))C.push(w+15);});C.sort((a,b)=>a-b);
+  const segs=[];for(let i=0;i<C.length-1;i++){const a=C[i],b=C[i+1],w=W.find(w=>w>a&&w<b);const dt=t(a)!=null&&t(b)!=null?t(b)-t(a):null;
+    const under=!w&&late.has(a),sg={a,b,wall:w,under,clean:!w&&!under,dt};
+    if(sg.clean&&dt){sg.v=(b-a)/dt;const lap=Math.floor(a/L())+1;const en=lapEntries(lap).filter(e=>{const x=evT(e);return x>=t(a)&&x<=t(b);});const sp=spanT(en);
+      if(sp){sg.tempo=sp.tempo;sg.tsrc=null;}else if(laps[lap-1]&&laps[lap-1].tempo){sg.tempo=laps[lap-1].tempo;sg.tsrc='全体';}
+      if(sg.tempo)sg.dps=sg.v*sg.tempo;}
+    segs.push(sg);}
+  const turns=W.map((w,idx)=>{const k=idx+1,tg=segs.find(s=>s.wall===w);const r={w,k,time:tg?.dt??null};
+    const pre=segs.find(s=>s.clean&&s.b===tg?.a),vb=pre?.v;
+    /* ターン損失の基準は、ターンの直前だけ(短水路は In5 の手前5m、長水路は直前のクリーン区間)。後の泳速はターンの影響を受けるので混ぜない */
+    if(tg){const b=tg.a,a=L()===25?b-5:pre?.a;if(a!=null){r.base=`${a}→${b}m`;if(t(a)!=null&&t(b)!=null&&t(b)>t(a)){r.ref=(b-a)/(t(b)-t(a));r.even=(tg.b-tg.a)/r.ref;if(r.time!=null)r.loss=r.time-r.even;}}}
+    const wt=wallTime(k);if(wt&&tg){r.wallRef=wt.ref;if(t(tg.a)!=null)r.in5=wt.t-t(tg.a);if(t(tg.b)!=null)r.out10=t(tg.b)-wt.t;if(t(w+15)!=null)r.out15=t(w+15)-wt.t;}
+    const T=S.events.filter(e=>e.type==='turn'&&effLap(e)===k).pop(),U=breakoutOf(k+1);
+    if(T&&U)r.under=evT(U)-evT(T);
+    if(U){const nx=lapEntries(k+1);const e1=nx.find(e=>e.n===1)||nx.find(e=>evT(e)>evT(U));if(e1)r.toStroke=evT(e1)-evT(U);}
+    if(T&&vb&&tg&&t(tg.a)!=null&&evT(T)>t(tg.a))r.rotDist=(w-tg.a)-vb*(evT(T)-t(tg.a));
+    return r;});
+  laps.forEach(l=>l.ss=strokeSpeed(l.k,l.sp));
+  const withSp=laps.filter(l=>l.sp),tempo=withSp.length?withSp.reduce((a,l)=>a+l.sp.span,0)/withSp.reduce((a,l)=>a+l.sp.dn,0):null;
+  const l1=lapEntries(1),first=l1.find(e=>e.n===1)||null,bo=breakoutOf(1);
+  const last=C[C.length-1],strokes=laps.reduce((a,l)=>a+(l.n||0),0);
+  const ov={rt:S.race.rt,first:first?evT(first):null,breakout:bo?evT(bo):null,t15:t(15),strokes,breaths:S.events.filter(e=>e.type==='breath').length,tempo,
+    fin:final!=null&&t(last)!=null?final-t(last):null,last,v15:final!=null&&t(15)!=null?(D()-15)/(final-t(15)):null};
+  const cl=segs.filter(s=>s.clean&&s.dt);ov.vclean=cl.length?cl.reduce((a,s)=>a+(s.b-s.a),0)/cl.reduce((a,s)=>a+s.dt,0):null;
+  // 全体の値は、各Lapの泳速を時間で重み付けした平均。求まらないLapがあれば出さない
+  ov.vstroke=laps.every(l=>l.ss&&l.ss.v)?laps.reduce((a,l)=>a+l.ss.v*(l.ss.t1-l.ss.t0),0)/laps.reduce((a,l)=>a+l.ss.t1-l.ss.t0,0):null;
+  return{F,P,segs,turns,laps,ov};}
+function migrate(){if(nLaps()>1&&boundary(1)==null){let cur=1,mx=0;S.events.filter(e=>e.type==='entry'&&e.n!=null).sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame)).forEach(e=>{if(e.n<=mx&&cur<nLaps()){cur++;mx=0;}e.lap=cur;mx=Math.max(mx,e.n);});}
+const laps=[...new Set(S.events.filter(e=>e.type==='entry').map(effLap))];
+  laps.forEach(k=>{let c=0;S.events.filter(e=>e.type==='entry'&&effLap(e)===k).sort((a,b)=>rtm(a.src,a.frame)-rtm(b.src,b.frame)).forEach(e=>{if(e.n==null)e.n=++c;else c=e.n;});});}
+
+/* ---------- render results ---------- */
+let TSV=[],RES=[];
+const cv_=c=>typeof c==='object'&&c?c.v:(c??'');
+/* tbl は保存(RES)とコピー(TSV)の行も作る。画面だけの表は view で作り、保存の項目は増やさない */
+let ROWS={};
+function view(title,head,rows){const a=TSV.length,b=RES.length,keep=ROWS[title];const h=tbl(title,head,rows);TSV.length=a;RES.length=b;if(keep)ROWS[title]=keep;return h;}
+const REFRT='参考RT(足離れの目視)',rtRows=()=>{const x=refRT();return S.race.rt==null&&x&&x.t!=null?[[REFRT,'RT(足離れの目視)']]:['公式RT',[REFRT,'RT(足離れの目視)']];};
+function tbl(title,head,rows){ROWS[title]=rows;TSV.push([title]);TSV.push(head);rows.forEach(r=>TSV.push(r.blank?[]:r.map(c=>{const v=cv_(c);return c&&c.sd?`${v} ±${c.sd}`:v;})));
+  const unitOf=hd=>{const m=/\s([^\s]+)$/.exec(hd);return m&&/^(s|m|m\/s|°|px|点|回)$/.test(m[1])?m[1]:'';};
+  rows.forEach(r=>{const item=cv_(r[0]);if(r.blank||r.sub||!item||String(item).startsWith('—'))return;const hd=r.heads||head;
+    if(head.length===3&&head[2]==='単位'){const c=r[1];RES.push({table:title,item,value:cv_(c),sd:c&&c.sd||'',unit:cv_(r[2])});}
+    else for(let j=1;j<hd.length;j++){if(!hd[j])continue;const c=r[j];const v=cv_(c);if(v==='')continue;RES.push({table:title,item:`${item} / ${hd[j].replace(/\s[^\s]+$/,'')||hd[j]}`,value:v,sd:c&&c.sd||'',unit:unitOf(hd[j])});}
+    (r.extra||[]).forEach(x=>RES.push({table:title,...x}));});
+  return `<div><h3>${title}</h3><div class="tbl"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>r.blank?`<tr class="blank"><td colspan="${head.length}"></td></tr>`:r.sub?`<tr class="subhead">${r.map(c=>`<th>${c}</th>`).join('')}</tr>`:`<tr class="${r.key?'key':''}">${r.map((c,i)=>{const v=typeof c==='object'&&c?c.h:c;return i===0?`<td>${v}</td>`:`<td class="num">${v}</td>`;}).join('')}</tr>`).join('')}</table></div></div>`;}
+const lossCell=x=>x==null?{v:'',h:'—'}:{v:(x>0?'+':'')+x.toFixed(2)+(x>0?'(遅い)':x<0?'(速い)':''),h:`${x>0?'+':x<0?'−':''}${Math.abs(x).toFixed(2)}<span class="ref" style="color:${x>0?'var(--rope)':'var(--ok)'}">${x>0?'遅い('+x.toFixed(2)+'秒損)':x<0?'速い('+(-x).toFixed(2)+'秒得)':'±0'}</span>`};
+const cellPM=(x,sd,d=2,sign)=>{if(x==null||!isFinite(x))return{v:'',h:'—'};const v=(sign&&x>0?'+':'')+x.toFixed(d),e=sd!=null&&isFinite(sd)?sd.toFixed(d):'';return{v,sd:e,h:v+(e?`<span class="pm">±${e}</span>`:'')};};
+const cell=(x,d=2,ref,sign)=>{const lab=ref?(typeof ref==='string'?ref:'参考'):'';return{v:x==null?'':(+x).toFixed(d)+(lab?`(${lab})`:''),h:(x==null?'—':(sign&&x>0?'+':'')+(+x).toFixed(d))+(lab&&x!=null?`<span class="ref">${lab}</span>`:'')};};
+function refresh(){const A=analyse();R.A=A;passUI();RES=[];ROWS={};TSV=[[`RACE ANALYZER ${VERSION}`,`${L()===25?'短水路':'長水路'} ${D()}m`]];let h='';
+  const o=A.ov;
+  const rx=refRT(),rr=rx&&rx.t!=null?rx:null;
+  const info=[['プール',L()===25?'短水路':'長水路',''],['種目',`${D()}m ${S.race.stroke||'自由形'}`,''],['タイム',cell(S.race.final),'s']];
+  walls().forEach((w,k)=>{const wt=wallTime(k+1);info.push([`折り返し ${w}m`,cell(wt?wt.t:null,2,wt&&wt.ref),'s']);});
+  h+=tbl('スタートと全体',['項目','値','単位'],[...info,['公式RT',cell(o.rt),'s'],...(rr?[[REFRT,cell(rr.t,2,true),'s']]:[]),['1ストローク目エントリー',cell(o.first),'s'],['浮き上がり',cell(o.breakout),'s'],['15m 通過',cell(o.t15),'s'],
+    ['ストローク数',{v:o.strokes||'',h:o.strokes||'—'},'回'],['呼吸数',{v:o.breaths||'',h:o.breaths||'—'},'回'],['テンポ(全体)',cell(o.tempo,3),'s/ストローク'],
+    ['クリーン区間 平均泳速',cell(o.vclean),'m/s'],['ストローク区間 平均泳速',cell(o.vstroke),'m/s'],[`15→${D()}m 泳速`,cell(o.v15),'m/s'],[`フィニッシュ ${o.last}→${D()}m`,cell(o.fin),'s']]);
+  const esc={'公式':'var(--ok)','目視':'var(--ok)','推定':'var(--warn)'},kd=k=>({v:k,h:k?`<span style="color:${esc[k]}">${k}</span>`:'—'}),nt=h=>({v:'',h:`<span class="ref" style="white-space:normal">${h}</span>`});
+  const multi=S.sources.length>1,memo=[],hx=(x,sign)=>({v:'',h:x==null?'':`<span class="ref">${sign?(x>=0?'+':'−')+fmt(Math.abs(x)):fmt(x)}</span>`}),cam=c=>multi?[c]:[];
+  const cr=A.P.map(p=>{if(p.wall){if(p.t==null)memo.push(`${p.d}m 壁: スプリットか壁(W)が必要`);return[`${p.d}m 壁${p.kind?`(${p.kind})`:''}`,cell(p.t),kd(p.kind),'',{v:'',h:''},'','',...cam('')];}
+    if(!p.seen&&p.why)memo.push(`${p.d}m: ${p.why}`);
+    return[p.d+'m',cell(p.t),kd(p.kind),cell(p.v),{v:p.n||'',h:p.n||'—'},hx(p.near),hx(p.seen&&p.est!=null?p.t-p.est:null,true),...cam(cell(p.camDiff,3))];});
+  if(S.race.final!=null)cr.push([`${D()}m(公式)`,cell(S.race.final),kd('公式'),'','','','',...cam('')]);
+  h+=tbl('通過時刻',['地点','時刻 s','区分','局所泳速 m/s','点の数','最寄り m','推定との差',...cam('カメラ間差 s')],cr).replace(/<\/div>$/,memo.length?`<p class="hint">${memo.join('<br>')}</p></div>`:'</div>');
+  {const LH=['Lap','ストローク数','呼吸','テンポ s','使ったエントリー','ストローク区間泳速 m/s'];
+   h+=tbl('区間、Lap',['区間','種類','時間 s','泳速 m/s','テンポ s','DPS m'],[
+     ...A.segs.map(s=>[`${s.a}→${s.b}m`,s.wall?'ターン':s.under?'潜水':'クリーン',cell(s.dt),!s.clean?'':cell(s.v),!s.clean?'':cell(s.tempo,3,s.tsrc),!s.clean?'':cell(s.dps,2,s.tsrc)]),
+     Object.assign(['','','','','',''],{blank:true}),
+     Object.assign([...LH],{sub:true}),
+     ...A.laps.map(l=>Object.assign([`Lap${l.k}`,{v:l.n||'',h:l.n||'—'},{v:l.br||'',h:l.br||'—'},cell(l.tempo,3),l.sp?`#${l.sp.a.n}→#${l.sp.b.n}`:l.bad?'番号の順序を確認':'—',cell(l.ss?l.ss.v:null)],{heads:LH}))]);}
+  if(!A.turns.length)h+=tbl('ターン',['項目','値'],[['この種目にはターンがありません','']]);
+  else h+=tbl('ターン',['項目',...A.turns.map(t=>t.w+'m 壁')],[
+    ['ターンタイム(In5+Out10)',...A.turns.map(t=>cell(t.time))],
+    Object.assign(['ターン損失(+ 遅い / − 速い)',...A.turns.map(t=>lossCell(t.loss))],{key:true}),
+    ['基準タイム(直前の泳速で15m)',...A.turns.map(t=>cell(t.even))],
+    ['基準泳速(ターン直前)',...A.turns.map(t=>{const c=cell(t.ref);if(t.ref!=null){c.v+=`(${t.base})`;c.h+=`<span class="ref">${t.base}</span>`;}return c;})],
+    ['In5',...A.turns.map(t=>cell(t.in5,2,t.wallRef))],['Out10',...A.turns.map(t=>cell(t.out10,2,t.wallRef))],['Out15',...A.turns.map(t=>cell(t.out15,2,'参考'))],
+    ['回転開始の壁からの距離 m',...A.turns.map(t=>cell(t.rotDist))],['回転開始→浮き上がり',...A.turns.map(t=>cell(t.under))],['浮き上がり→1かき目',...A.turns.map(t=>cell(t.toStroke))]]);
+  let more='';
+  {const ha=hipAnalysis(),ph=ha.ph;h+=tbl('スタート(腰トレース・3次元推定)',['項目','値','単位'],[
+      ['検算: 台先端 X(目安 0 付近)',cell(ha.toe?ha.toe.X:null),'m'],['検算: 台先端 高さ(目安 台の高さ)',cell(ha.toe?ha.toe.Z:null),'m'],
+      ['腰の点の数',{v:ha.n,h:ha.n},'点'],
+      Object.assign(['水平速度(全点に直線を当てはめ)',cellPM(ha.v,ha.sdv),'m/s'],{key:true}),
+      ['検算: 推定重力加速度(9.8に近いほど良い)',cell(ha.g,1),'m/s²'],
+      ['— 放物運動の計算(重力 9.81 m/s² を前提)','',''],
+      ['離台時の腰の位置 X / 高さ',{v:ph?`${ph.x0.toFixed(2)} / ${ph.z0.toFixed(2)}`:'',h:ph?`${ph.x0.toFixed(2)} / ${ph.z0.toFixed(2)}`:'—'},'m'],
+      ['離台時の鉛直速度(上向き +)',cellPM(ph?.vz0,ph?.sd?.vz0),'m/s'],
+      Object.assign(['飛び出し角度(水平から、上向き +)',cellPM(ph?.ang0,ph?.sd?.ang0,1),'°'],{key:true}),
+      ['離台時の速さ(合成)',cellPM(ph?.sp0,ph?.sd?.sp0),'m/s'],
+      ['腰の着水時刻(計算)',cellPM(ph?.te,ph?.sd?.te),'s'],['腰の着水位置 X(計算)',cellPM(ph?.xe,ph?.sd?.xe),'m'],['離台→腰の着水',cellPM(ph?.tau,ph?.sd?.te),'s'],
+      Object.assign(['入水角度(水平から下向き)',cellPM(ph?.ange,ph?.sd?.ange,1),'°'],{key:true}),
+      ['着水時の速さ(合成)',cellPM(ph?.spe,ph?.sd?.spe),'m/s']]);
+    const E=S.entry||{},et=k=>E[k]?rtm(E[k].src,E[k].frame):null,ex=k=>E[k]?E[k].x:null,rt=S.race.rt,tf=et('finger');
+    const q=S.toeOff,E1=E.finger;
+    /* 公式RTがないときは、記録した足離れから数える。同じカメラなら時刻合わせの誤差は入らない */
+    const to=q&&S.sources[q.src]&&E1&&(q.src===E1.src||(S.sources[q.src].offset!=null&&S.sources[E1.src].offset!=null))?rtm(q.src,q.frame):null,t0=rt??to,fl=tf!=null&&t0!=null?tf-t0:null;
+    h+=tbl('スタート(着水)',['項目','値','単位'],[
+      ['指先 着水距離',cell(ex('finger')),'m'],['頭頂 着水距離',cell(ex('head')),'m'],['つま先 着水距離',cell(ex('toe')),'m'],
+      ['入水孔直径(指先〜つま先の着水位置)',cell(ex('finger')!=null&&ex('toe')!=null?ex('finger')-ex('toe'):null),'m'],
+      ...attRows('指先','finger',et,ex),...attRows('頭頂','head',et,ex)]);
+    more+=tbl('その他(腰トレース)',['項目','値','単位'],[
+      ['推定カメラ位置(X / 横 / 高さ)',{v:ha.C?ha.C.map(x=>x.toFixed(1)).join(' / '):'',h:ha.C?ha.C.map(x=>x.toFixed(1)).join(' / '):'—'},'m'],
+      ['推定焦点距離',cell(ha.f,0),'px'],
+      ['水平速度(最初と最後の2点)',cell(ha.v2),'m/s'],['当てはめのばらつき(水平速度)',cell(ha.rms,3),'m'],
+      ['最初の点の腰の高さ',cell(ha.z0),'m'],['最後の点の腰の高さ',cell(ha.z1),'m'],
+      ['当てはめのばらつき(腰の高さ)',cell(ph?.zr,3),'m']]);
+    more+=tbl('その他(着水)',['項目','値','単位'],[
+      ['指先 着水時刻',cell(tf),'s'],['頭頂 着水時刻',cell(et('head')),'s'],['つま先 着水時刻',cell(et('toe')),'s'],
+      ['飛行時間(足離れ→指先着水)',cell(fl),'s']]);}
+  h+=tbl('5m区間',['区間','時間 s','泳速 m/s','区分','注意'],secs5(A.P).map(q=>[`${q.a}→${q.b}m`,cell(q.dt),cell(q.v),kd(q.kind),nt(q.wide&&q.dt!=null?'点が少なく、泳速の比較には不向き':'')]));
+  renderResults(A,memo,multi);lists();drawChart(A);}
+
+/* ---------- 結果の画面(基本情報 / 区間分析 / スタート分析) ---------- */
+R.det={};
+$('results').addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)R.det[k]=e.target.open;},true);
+function renderResults(A,memo,multi){
+  const U3=['項目','値','単位'],used=new Set();
+  // 表 t から項目名が n の行を取り出す。label を渡すと表示名だけ変える
+  const pick=(t,list)=>list.map(x=>{const[n,label]=Array.isArray(x)?x:[x];const q=(ROWS[t]||[]).find(r=>cv_(r[0])===n);if(!q)return null;used.add(q);return label?Object.assign([label,...q.slice(1)],{key:q.key}):q;}).filter(Boolean);
+  const rest=t=>(ROWS[t]||[]).filter(q=>!used.has(q)&&!String(cv_(q[0])).startsWith('—'));
+  const more=(k,html)=>html?`<details class="more" data-k="${k}"${R.det[k]?' open':''}><summary>詳細</summary><div class="results">${html}</div></details>`:'';
+  const sec=(t,html,tail='')=>`<section class="rsec"><h2>${t}</h2><div class="results">${html}</div>${tail}</section>`;
+  const note=(html,t)=>t?html.replace(/<\/div>$/,`<p class="hint">${t}</p></div>`):html;
+  const T0='スタートと全体',T1='スタート(腰トレース・3次元推定)',T2='スタート(着水)',o=A.ov;
+  // 15m 通過が推定なら「約」を付ける
+  const p15=A.P.find(p=>p.d===15),about15=rows=>rows.map(q=>cv_(q[0])==='15m 通過'&&p15&&p15.t!=null?[q[0],(p15.kind==='推定'?'約':'')+fmt(p15.t),q[2]]:q);
+  const cleanTxt=A.segs.filter(g=>g.clean).map(g=>`${g.a}→${g.b}m`).join('、'),hasLate=A.segs.some(g=>g.under);
+  const deep=A.turns.map(t=>A.P.find(p=>p.d===t.w+10)).filter(p=>p&&!p.seen&&p.t!=null&&/潜水中/.test(p.why||'')).map(p=>p.d+'m');
+  /* 基本情報。回転開始の2項目は視認が難しいので画面には出さない(記録があれば保存データには残る) */
+  let h=sec('基本情報',view('全体',U3,[['種目',`${L()===25?'短水路':'長水路'} ${D()}m ${S.race.stroke||'自由形'}`,''],
+    ...about15(pick(T0,['タイム',...rtRows(),'15m 通過',...walls().map(w=>`折り返し ${w}m`),'ストローク数','呼吸数','テンポ(全体)','クリーン区間 平均泳速','ストローク区間 平均泳速']))])
+    +(A.turns.length?note(view('ターン',['項目',...A.turns.map(t=>t.w+'m 壁')],ROWS['ターン'].filter(q=>!String(cv_(q[0])).startsWith('回転開始'))),deep.length?`${deep.join('、')} の通過は潜水中の粗い推定です。ターンタイムと損失は、実際より悪く出やすくなります。水中の頭が見えれば、目視で確定してください。`:''):''));
+  /* 区間分析: 通過と、その地点までの5m区間を1行にまとめる */
+  const KC={'公式':'var(--ok)','目視':'var(--ok)','推定':'var(--warn)'},kd=k=>k?`<span style="color:${KC[k]}">${k}</span>`:'—';
+  const P=Object.fromEntries(A.P.map(p=>[p.d,p])),Q=secs5(A.P);let wide=false;
+  const ap_=(x,k)=>x==null?'—':(k==='推定'?'約':'')+fmt(x);
+  const pr=Q.map(q=>{const p=P[q.b],end=q.b===D(),t=end?S.race.final:p&&p.t,rough=q.wide&&q.dt!=null;if(rough)wide=true;
+    return[`${q.b}m${end?' ゴール':p&&p.wall?' 壁':''}`,fmt(t),kd(t==null?'':end?'公式':p.kind),ap_(q.dt,q.kind),ap_(q.v,q.kind)+(rough?'<span class="ref">粗い</span>':'')];});
+  const lr=A.laps.map(l=>{const c=A.segs.filter(g=>g.clean&&g.dt&&Math.floor(g.a/L())+1===l.k),d=c.reduce((a,g)=>a+g.b-g.a,0),v=d?d/c.reduce((a,g)=>a+g.dt,0):null;
+    return[`Lap${l.k}`,l.n||'—',l.br||'—',fmt(l.tempo,3),fmt(v),l.ss&&l.ss.v?fmt(l.ss.v)+(l.ss.rough?'<span class="ref">粗い</span>':''):'—',v&&l.tempo?fmt(v*l.tempo):'—'];});
+  const ssTxt=A.laps.map(l=>{const q=l.ss;if(!q)return`Lap${l.k}: 最初と最後の1かきのエントリー(E)が必要`;
+    if(!q.v)return`Lap${l.k}: 頭の点が足りません(${q.n}点。3点以上必要)`;
+    const w=[];if(q.first!==1)w.push(`最初の記録は${q.first}かき目`);if(q.t0-q.ta>1)w.push(`最初の1かきの${(q.t0-q.ta).toFixed(1)}秒後の点から`);if(q.tb-q.t1>1)w.push(`最後の1かきの${(q.tb-q.t1).toFixed(1)}秒前の点まで`);if(q.rough)w.push('範囲が短く粗い');
+    return`Lap${l.k}: ${q.d0.toFixed(1)}→${q.d1.toFixed(1)}m、${q.n}点${w.length?'('+w.join('、')+')':''}`;}).join('<br>');
+  const legend=['「約」は、区間の両端のどちらかが推定の値です。',wide?'「粗い」は点が少なく、泳速の比較には不向きです。':'',...memo].filter(Boolean).join('<br>');
+  const pt=(ROWS['通過時刻']||[]).filter((q,i)=>A.P[i]&&!A.P[i].wall).map(q=>[q[0],q[3],q[4],q[5],q[6],...q.slice(7)]);
+  const sg=(ROWS['区間、Lap']||[]).slice(0,A.segs.length);
+  h+=sec('区間分析',note(view('通過と5m区間',['地点','通過 s','区分','5m区間 s','泳速 m/s'],pr),legend)
+    +note(view('Lap',['Lap','ストローク数','呼吸','テンポ s','クリーン<br>泳速 m/s','ストローク区間<br>泳速 m/s','DPS m'],lr),`クリーン泳速は、スタートとターンの影響が少ない区間(${cleanTxt})の平均です。${hasLate?'ターン後の浮き上がりが壁から10mを超えたので、その後のクリーン区間は壁から15mの地点で始めています。':''}DPS = クリーン泳速 × テンポ。<br>ストローク区間泳速は、最初の1かきから最後の1かきまでの頭の点すべてから求めた平均です。使った範囲:<br>${ssTxt}`),
+    more('sec',view('通過の計算の根拠',['地点','局所泳速 m/s','点の数','最寄り m','推定との差',...(multi?['カメラ間差 s']:[])],pt)+view('区間',['区間','種類','時間 s','泳速 m/s','テンポ s','DPS m'],sg)));
+  /* スタート分析: 動きの順 */
+  const bo=breakoutOf(1),bh=bo&&headAt(bo),eh=S.entry&&S.entry.head,te=eh?rtm(eh.src,eh.frame):null,tb=bo?evT(bo):null,xb=bh?dist(bh):null;
+  const uv_=xb!=null&&te!=null&&tb>te?(xb-eh.x)/(tb-te):null;
+  const CHK=['検算: 台先端 X(目安 0 付近)','検算: 台先端 高さ(目安 台の高さ)','検算: 推定重力加速度(9.8に近いほど良い)'];
+  // 保存する表では「X / 高さ」が1行なので、画面では分ける。高さは「飛び出し」、X は「詳細」に出す
+  const HX='離台時の腰の位置 X / 高さ',hipPos=(ROWS[T1]||[]).filter(q=>cv_(q[0])===HX),xz=(q,i)=>String(cv_(q[1])).split(' / ')[i]||'—';
+  const a1=[...pick(T0,rtRows()),...pick(T1,[['水平速度(全点に直線を当てはめ)','水平速度'],['飛び出し角度(水平から、上向き +)','飛び出し角度(上向き +)'],['離台時の速さ(合成)','離台時の速さ']]),...hipPos.map(q=>['離台時の高さ',xz(q,1),q[2]])];
+  const a2=[...pick(T2,['指先 着水距離','頭頂 着水距離']),...pick(T1,[['腰の着水位置 X(計算)','腰の着水距離(計算)']]),...pick(T2,['つま先 着水距離',['入水孔直径(指先〜つま先の着水位置)','入水孔直径']]),...pick(T1,[['入水角度(水平から下向き)','入水角度(下向き)'],['着水時の速さ(合成)','着水時の速さ']]),...pick(T2,[['指先着水時の姿勢角(指先−重心)','姿勢角(指先着水時)'],['頭頂着水時の姿勢角(頭頂−重心)','姿勢角(頭頂着水時)']])];
+  const a3=[...pick(T0,[['浮き上がり','浮き上がりの時刻']]),['浮き上がりの位置(頭頂)',fmt(xb),'m'],['水中の平均速度(頭の着水→浮き上がり)',fmt(uv_),'m/s'],...about15(pick(T0,['1ストローク目エントリー','15m 通過']))];
+  const ck=(ROWS[T1]||[]).filter(q=>CHK.includes(cv_(q[0]))).map(q=>cv_(q[1])),ckt=ck.some(Boolean)?`検算: 台先端の位置 ${ck[0]||'—'} m(目安 0)、高さ ${ck[1]||'—'} m(目安 台の高さ)、重力加速度 ${ck[2]||'—'} m/s²(目安 9.8)`:'';
+  h+=sec('スタート分析',note(view('飛び出し',U3,a1),ckt)+view('入水',U3,a2).replace('<div>','<div class="tall">')+view('水中から15mまで',U3,a3),
+    more('start',view('腰トレースの詳細',U3,[...rest(T1).map(q=>cv_(q[0])===HX?['離台時の腰の位置 X',xz(q,0),q[2]]:q),...(ROWS['その他(腰トレース)']||[])])+view('着水の詳細',U3,[...rest(T2),...(ROWS['その他(着水)']||[])])));
+  $('results').innerHTML=h;}
+
+function lists(){$('recSum').textContent=`頭頂 ${S.points.length}点 / イベント ${S.events.length}件`;
+  const lapName=k=>'Lap'+k;
+  $('ptTbl').innerHTML='<tr><th>カメラ</th><th>Lap</th><th>レース s</th><th>d m</th><th></th></tr>'+S.points.map((p,i)=>
+    `<tr data-s="${p.src}" data-f="${p.frame}"><td><span class="dot" style="background:${srcColor(p.src)}"></span> ${p.src+1}</td><td>${lapName(effLap(p))}</td><td class="num">${fmt(rtm(p.src,p.frame),3)}</td><td class="num">${fmt(dist(p))}</td><td><button class="x" data-i="${i}" aria-label="削除">×</button></td></tr>`).join('');
+  $('evTbl').innerHTML='<tr><th>イベント</th><th>Lap</th><th>レース s</th><th>カメラ</th><th></th></tr>'+S.events.map((e,i)=>
+    `<tr data-s="${e.src}" data-f="${e.frame}"><td>${EVN[e.type]}${e.type==='entry'?` #<input type="number" class="nin" min="1" step="1" data-i="${i}" value="${e.n??''}" aria-label="エントリー番号">`:''}</td><td>${lapName(effLap(e))}</td><td class="num">${fmt(evT(e),3)}</td><td><span class="dot" style="background:${srcColor(e.src)}"></span> ${e.src+1}</td><td><button class="x" data-i="${i}" aria-label="削除">×</button></td></tr>`).join('');}
+function listClick(arr){return e=>{if(e.target.tagName==='INPUT')return;const x=e.target.closest('button.x');if(x){arr().splice(+x.dataset.i,1);save();refresh();draw();return;}
+  const tr=e.target.closest('tr[data-f]');if(tr){const s=+tr.dataset.s;if(s!==R.cur)selectSrc(s);seek(+tr.dataset.f);}};}
+$('ptTbl').addEventListener('click',listClick(()=>S.points));$('evTbl').addEventListener('click',listClick(()=>S.events));
+$('evTbl').addEventListener('change',e=>{const inp=e.target.closest('input.nin');if(!inp)return;const n=Math.round(+inp.value);if(n>=1){S.events[+inp.dataset.i].n=n;save();refresh();}});
+function confirmBtn(id,label,fn){const b=$(id);b.onclick=()=>{if(b.dataset.c){delete b.dataset.c;b.textContent=label;fn();save();refresh();draw();}else{b.dataset.c=1;b.textContent='もう一度押すと削除';setTimeout(()=>{delete b.dataset.c;b.textContent=label;},3000);}};}
+confirmBtn('clearPts','頭頂の点をすべて削除',()=>S.points=[]);confirmBtn('clearEv','イベントをすべて削除',()=>S.events=[]);
+
+function drawChart(A){A=A||analyse();const el=$('chart'),r=el.getBoundingClientRect(),d=devicePixelRatio||1;if(!r.width)return;
+  el.width=r.width*d;el.height=r.height*d;const g=el.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,r.width,r.height);
+  const ink=css('--ink'),mut=css('--muted'),line=css('--line'),rope=css('--rope'),warn=css('--warn');
+  const P={l:44,r:12,t:10,b:52},W=r.width-P.l-P.r,Hh=r.height-P.t-P.b,Dm=D();
+  const ts=S.points.map(p=>rtm(p.src,p.frame)),es=S.events.map(evT);const tmax=Math.max(S.race.final??0,...ts,...es,10),tm=Math.ceil(tmax/5)*5;
+  const X=t=>P.l+t/tm*W,Y=v=>P.t+Hh-v/Dm*Hh;g.font='11px '+css('--f-num');g.lineWidth=1;
+  const step=Dm>50?10:5;for(let v=0;v<=Dm;v+=step){g.strokeStyle=line;g.globalAlpha=walls().includes(v)?1:.45;g.beginPath();g.moveTo(P.l,Y(v));g.lineTo(P.l+W,Y(v));g.stroke();g.globalAlpha=1;g.fillStyle=mut;g.fillText(v+'m',4,Y(v)+4);}
+  for(let t=0;t<=tm;t+=5){g.fillStyle=mut;g.fillText(t+'s',X(t)-8,r.height-6);}
+  walls().forEach((w,i)=>{const wt=wallTime(i+1);if(!wt)return;g.strokeStyle=wt.ref?warn:rope;g.setLineDash([4,3]);g.beginPath();g.moveTo(X(wt.t),P.t);g.lineTo(X(wt.t),P.t+Hh);g.stroke();g.setLineDash([]);});
+  S.points.forEach((p,i)=>{const lc=LAPC[(effLap(p)-1)%4];g.fillStyle=lc==='#000000'?ink:lc;g.beginPath();g.arc(X(ts[i]),Y(dist(p)),2.6,0,7);g.fill();});
+  g.strokeStyle=ink;g.lineWidth=1.6;for(const f of A.P){if(f.t==null||f.wall)continue;const Dd=f.d;if(f.t0!=null){g.beginPath();g.moveTo(X(f.t0),Y(f.a+f.v*f.t0));g.lineTo(X(f.t1),Y(f.a+f.v*f.t1));g.stroke();}g.fillStyle=f.seen?css('--ok'):rope;g.beginPath();g.arc(X(f.t),Y(Dd),4,0,7);g.fill();}
+  const yb=P.t+Hh+12;g.lineWidth=1.4;S.events.forEach((e,i)=>{const x=X(es[i]);g.strokeStyle=g.fillStyle=e.type==='entry'?ink:e.type==='breath'?css('--accent'):e.type==='wall'?warn:rope;
+    if(e.type==='entry'){g.beginPath();g.moveTo(x,yb-5);g.lineTo(x,yb+5);g.stroke();}else if(e.type==='breath'){g.beginPath();g.arc(x,yb+14,3,0,7);g.fill();}
+    else{g.beginPath();g.moveTo(x,yb+9);g.lineTo(x-4,yb+17);g.lineTo(x+4,yb+17);g.closePath();g.fill();}});
+  g.fillStyle=mut;g.textAlign='right';g.fillText('|エントリー ●呼吸 ▲浮き上がり・壁',P.l+W,P.t+12);g.textAlign='left';
+  if(!S.points.length&&!S.events.length){g.font='13px '+css('--f-ui');g.fillText('頭頂の点とイベントを記録すると、ここに並びます',P.l+10,P.t+28);}}
+
+/* ---------- copy / data ---------- */
+async function copyText(txt,msgEl){try{await navigator.clipboard.writeText(txt);$(msgEl).textContent='コピーしました';}
+  catch(_){const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy');}catch(e){}ta.remove();$(msgEl).textContent=ok?'コピーしました':'コピーできませんでした';}}
+$('copyRes').onclick=()=>{refresh();copyText(TSV.map(r=>r.join('\t')).join('\n'),'copyResMsg');};
+function stamp(){const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;}
+const STROKE_CODE={'自由形':'Fr','バタフライ':'Fly','平泳ぎ':'Br','背泳ぎ':'Ba','個人メドレー':'IM'};
+const eventCode=()=>`${L()===50?'L':''}${D()}${STROKE_CODE[S.race.stroke||'自由形']||'Fr'}`;
+function baseName(){const clean=x=>(x||'').trim().replace(/[\\/:*?"<>|\s]+/g,'_');
+  const parts=['RA',(S.race.rdate||'').replace(/-/g,''),clean(S.race.meet),clean(S.race.swimmer),eventCode()].filter(Boolean);return parts.join('_');}
+async function saveFile(name,text,mime,ext,desc){const blob=new Blob([text],{type:mime});
+  if(window.showSaveFilePicker){try{const o={id:PICK_ID,suggestedName:name,types:[{description:desc,accept:{[mime]:[ext]}}]};if(lastHandle)o.startIn=lastHandle;const h=await window.showSaveFilePicker(o);lastHandle=h;const w=await h.createWritable();await w.write(blob);await w.close();return h.name;}
+    catch(e){if(e.name==='AbortError')return null;}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);return name;}
+$('saveBtn').onclick=async()=>{refresh();
+  const results={schemaVersion:1,meta:{date:S.race.rdate||'',meet:S.race.meet||'',swimmer:S.race.swimmer||'',event:eventCode(),pool:L(),distance:D(),stroke:S.race.stroke||'自由形',finalTime:S.race.final,rt:S.race.rt},rows:RES.map(r=>({...r}))};
+  const txt=JSON.stringify({app:'RACE ANALYZER',version:VERSION,saved:new Date().toISOString(),results,data:{...S,sample:false}},null,1);
+  const n=await saveFile(baseName()+'.json',txt,'application/json','.json','RACE ANALYZER 分析データ');$('dataMsg').textContent=n?`保存しました: ${n}`:'';};
+$('openBtn').onclick=async()=>{const f=await pickFile([{description:'RACE ANALYZER 分析データ',accept:{'application/json':['.json']}}]);if(f===undefined)$('openFile').click();else if(f)openData(f);};
+$('openFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)openData(f);};
+async function openData(f){
+  try{const o=JSON.parse(await f.text());const d=o.data||o;if(!d.race||!d.sources)throw new Error('RACE ANALYZER のデータではありません');
+    stopPlay();S={...S,entry:{},hip:[],toeCheck:null,toeOff:null,passes:{},...d,sample:false};R.pass=null;S.sources.forEach((s,i)=>{normSrc(s,S.race.pool);ensureVid(i);recalcH(i);});migrate();
+    applyAll();$('dataMsg').textContent=`開きました: ${f.name}。各カメラの動画を選び直してください`;save();}
+  catch(err){$('dataMsg').textContent='開けませんでした: '+err.message;}};
+const todayStr=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;};
+for(const k of['rdate','meet','swimmer'])$(k).onchange=e=>{S.race[k]=e.target.value;save();$('fnPreview').textContent=baseName()+'.json';};
+
+function save(){if(S.sample)return;try{localStorage.setItem(LS,JSON.stringify(S));}catch(_){}}
+function load(){try{const o=JSON.parse(localStorage.getItem(LS)||'null');if(o&&o.race&&!o.sample){S={...S,...o};return true;}}catch(_){}return false;}
+
+function clearSample(){S.sample=false;}
+
+function applyAll(){if(!S.race.rdate)S.race.rdate=todayStr();for(const k of['rdate','meet','swimmer'])$(k).value=S.race[k]||'';$('fnPreview').textContent=baseName()+'.json';$('win').value=S.win;$('step').value=S.step;raceUI();evButtons();selectSrc(Math.min(R.cur,S.sources.length-1));setPrep(!(src().calibLocked&&src().offset!=null));setMode(startMode());}
+load();S.sample=false;
+migrate();
+S.sources.forEach((s,i)=>{normSrc(s,S.race.pool);ensureVid(i);recalcH(i);});
+applyAll();sizeCanvas();draw();
+})();
+</script>
+</body>
+</html>
